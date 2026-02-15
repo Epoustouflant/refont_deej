@@ -1,0 +1,36 @@
+{
+  "comPort": "COM4",
+  "baudRate": 9600,
+  "osd": {
+    "enabled": true,
+    "timeoutMs": 1000
+  },
+  "channels": [
+    {
+      "id": 0,
+      "name": "Discord",
+      "targetType": "process",
+      "target": "discord",
+      "input": "encoder",
+      "step": 2,
+      "ledMode": "session"
+    },
+    {
+      "id": 1,
+      "name": "Chrome",
+      "targetType": "process", 
+      "target": "chrome",
+      "input": "pot",
+      "ledMode": "session"
+    },
+    {
+      "id": 2,
+      "name": "Master",
+      "targetType": "master",
+      "target": "",
+      "input": "encoder",
+      "step": 1,
+      "ledMode": "session"
+    }
+  ]
+}

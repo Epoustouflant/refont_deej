@@ -1,0 +1,54 @@
+<Window x:Class="DeejControl.Views.OsdWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Volume" Height="120" Width="300"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+    
+    <Border Background="#E0000000" CornerRadius="10" Margin="10">
+        <Border.Effect>
+            <DropShadowEffect ShadowDepth="3" BlurRadius="10" Opacity="0.5"/>
+        </Border.Effect>
+        
+        <Grid Margin="15">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            
+            <TextBlock Grid.Row="0" x:Name="ChannelNameText" 
+                       Text="Channel Name" 
+                       Foreground="White" FontSize="14" FontWeight="Bold"
+                       HorizontalAlignment="Center"/>
+            
+            <TextBlock Grid.Row="1" x:Name="TargetText" 
+                       Text="Target" 
+                       Foreground="#CCCCCC" FontSize="11"
+                       HorizontalAlignment="Center" Margin="0,2"/>
+            
+            <StackPanel Grid.Row="2" Orientation="Horizontal" 
+                       HorizontalAlignment="Center" Margin="0,8">
+                <ProgressBar x:Name="VolumeBar" 
+                           Width="200" Height="10" 
+                           Minimum="0" Maximum="100"
+                           Foreground="#4CAF50"
+                           Background="#333333"/>
+                <TextBlock x:Name="VolumeText" 
+                         Text="50%" 
+                         Foreground="White" FontSize="12"
+                         Margin="10,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            
+            <TextBlock Grid.Row="3" x:Name="MuteText" 
+                       Text="" 
+                       Foreground="#FF5722" FontSize="11" FontWeight="Bold"
+                       HorizontalAlignment="Center" Margin="0,5"/>
+        </Grid>
+    </Border>
+</Window>

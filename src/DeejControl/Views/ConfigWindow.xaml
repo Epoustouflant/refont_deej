@@ -1,0 +1,111 @@
+<Window x:Class="DeejControl.Views.ConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        Title="Configuration" Height="500" Width="700"
+        WindowStartupLocation="CenterOwner">
+    
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Serial Settings -->
+        <GroupBox Grid.Row="0" Header="Serial Configuration" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="150"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="150"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                
+                <Label Grid.Row="0" Grid.Column="0" Content="COM Port:"/>
+                <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ComPort}"/>
+                
+                <Label Grid.Row="0" Grid.Column="2" Content="Baud Rate:"/>
+                <ComboBox Grid.Row="0" Grid.Column="3" SelectedValue="{Binding BaudRate}"
+                          SelectedValuePath="Content">
+                    <ComboBoxItem Content="9600"/>
+                    <ComboBoxItem Content="9600"/>
+                    <ComboBoxItem Content="230400"/>
+                </ComboBox>
+                
+                <CheckBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" 
+                          Content="Enable OSD" IsChecked="{Binding OsdEnabled}"/>
+                <Label Grid.Row="1" Grid.Column="2" Content="OSD Timeout (ms):"/>
+                <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding OsdTimeoutMs}"/>
+            </Grid>
+        </GroupBox>
+
+        <!-- Channels -->
+        <GroupBox Grid.Row="1" Header="Channels">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,5">
+                    <Button Content="Add Channel" Command="{Binding AddChannelCommand}"/>
+                    <Button Content="Remove Selected" Command="{Binding RemoveChannelCommand}"
+                            IsEnabled="{Binding CanRemoveChannel}"/>
+                </StackPanel>
+                
+                <DataGrid Grid.Row="1" ItemsSource="{Binding Channels}" 
+                          SelectedItem="{Binding SelectedChannel}"
+                          AutoGenerateColumns="False" CanUserAddRows="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="50"/>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="100"/>
+                        <DataGridComboBoxColumn Header="Target Type" 
+                                              SelectedItemBinding="{Binding TargetType}" Width="80">
+                            <DataGridComboBoxColumn.ItemsSource>
+                                <x:Array Type="{x:Type sys:String}">
+                                    <sys:String>process</sys:String>
+                                    <sys:String>master</sys:String>
+                                </x:Array>
+                            </DataGridComboBoxColumn.ItemsSource>
+                        </DataGridComboBoxColumn>
+                        <DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="100"/>
+                        <DataGridComboBoxColumn Header="Input" 
+                                              SelectedItemBinding="{Binding Input}" Width="80">
+                            <DataGridComboBoxColumn.ItemsSource>
+                                <x:Array Type="{x:Type sys:String}">
+                                    <sys:String>encoder</sys:String>
+                                    <sys:String>pot</sys:String>
+                                </x:Array>
+                            </DataGridComboBoxColumn.ItemsSource>
+                        </DataGridComboBoxColumn>
+                        <DataGridCheckBoxColumn Header="Invert" Binding="{Binding Invert}" Width="60"/>
+                        <DataGridTextColumn Header="Step" Binding="{Binding Step}" Width="50"/>
+                        <DataGridComboBoxColumn Header="LED Mode" 
+                                              SelectedItemBinding="{Binding LedMode}" Width="80">
+                            <DataGridComboBoxColumn.ItemsSource>
+                                <x:Array Type="{x:Type sys:String}">
+                                    <sys:String>session</sys:String>
+                                    <sys:String>process</sys:String>
+                                </x:Array>
+                            </DataGridComboBoxColumn.ItemsSource>
+                        </DataGridComboBoxColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </GroupBox>
+
+        <!-- Buttons -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" 
+                    HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Save" Command="{Binding SaveCommand}" IsDefault="True"/>
+            <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True"/>
+            <Button Content="Load Default" Command="{Binding LoadDefaultCommand}"/>
+        </StackPanel>
+    </Grid>
+</Window>

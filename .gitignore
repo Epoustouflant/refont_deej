@@ -1,0 +1,63 @@
+# -----------------------------
+# .NET / C# build outputs
+# -----------------------------
+[Bb]in/
+[Oo]bj/
+artifacts/
+out/
+TestResults/
+
+# User-specific files
+*.user
+*.rsuser
+*.suo
+*.userprefs
+
+# IDE folders/files
+.vs/
+.idea/
+.vscode/
+
+# Visual Studio cache
+*.cache
+*.VC.db
+*.VC.opendb
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+!**/packages/build/
+
+# Logs / temp
+*.log
+*.tmp
+*.temp
+*.pid
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# -----------------------------
+# Project-local config
+# -----------------------------
+config.json
+
+# Keep sample config tracked
+!config.example.json
+
+# -----------------------------
+# Arduino / embedded extras
+# -----------------------------
+*.hex
+*.elf
+*.eep
+*.map
+*.lst
+*.o
+*.a
+*.d
+*.bak
+*~
