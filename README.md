@@ -17,7 +17,7 @@ Application Windows permettant de contrôler le volume par application via Ardui
 ## Prérequis
 
 - Windows 10/11
-- .NET 8 Runtime
+- .NET 10 Runtime
 - Arduino connecté via USB (port série)
 
 ## Installation
