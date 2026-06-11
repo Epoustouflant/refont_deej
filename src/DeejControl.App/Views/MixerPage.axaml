@@ -1,0 +1,88 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DeejControl.Views.MixerPage"
+             Background="{StaticResource BgBrush}">
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="24,16,24,12" ColumnDefinitions="*,Auto">
+            <StackPanel>
+                <TextBlock Text="Mixer" Classes="pageTitle"/>
+                <TextBlock Text="Live channel levels streamed from the device." Classes="pageSub"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="Configure channels" VerticalAlignment="Center"
+                    Command="{Binding NavigateCommand}" CommandParameter="channels"/>
+        </Grid>
+
+        <!-- Disconnected banner -->
+        <Border Grid.Row="1" Margin="24,0,24,8" Padding="12,9"
+                Background="#0D1826" BorderBrush="#1A2F4A" BorderThickness="1" CornerRadius="6"
+                IsVisible="{Binding IsConnected, Converter={StaticResource InvBool}}">
+            <TextBlock FontSize="12" Foreground="#5A82B0" TextWrapping="Wrap"
+                       Text="Device not connected — showing last known levels. Connect on the Connection tab to go live."/>
+        </Border>
+
+        <!-- Channel list -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding ChannelStates}" Margin="24,0,24,20">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border BorderBrush="{StaticResource BorderLineBrush}" BorderThickness="0,0,0,1">
+                            <Grid Height="64" ColumnDefinitions="38,1.05*,1.4*,1.25*,58,32">
+
+                                <!-- Type chip -->
+                                <Border Grid.Column="0" Width="26" Height="26" CornerRadius="4"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Classes="typeChip"
+                                        Classes.enc="{Binding Input, Converter={StaticResource StrEq}, ConverterParameter=encoder}">
+                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="8"
+                                               Classes="chipText"
+                                               Classes.enc="{Binding Input, Converter={StaticResource StrEq}, ConverterParameter=encoder}"
+                                               Text="{Binding Input, Converter={StaticResource InputChip}}"/>
+                                </Border>
+
+                                <!-- Name + input type -->
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,12,0">
+                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Medium"
+                                               Foreground="{StaticResource TextHiBrush}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Input}" Classes="mono" FontSize="10"
+                                               Foreground="{StaticResource TextGhostBrush}"/>
+                                </StackPanel>
+
+                                <!-- Target -->
+                                <TextBlock Grid.Column="2" Text="{Binding Target}" VerticalAlignment="Center"
+                                           Classes="mono" FontSize="11" Foreground="{StaticResource TextLoBrush}"
+                                           TextTrimming="CharacterEllipsis" Margin="4,0"/>
+
+                                <!-- Volume meter -->
+                                <ProgressBar Grid.Column="3" Theme="{StaticResource VolumeBar}"
+                                             Value="{Binding Volume}" Maximum="100"
+                                             Height="4" VerticalAlignment="Center" Margin="8,0"/>
+
+                                <!-- Volume display -->
+                                <TextBlock Grid.Column="4" Text="{Binding VolumeDisplay}"
+                                           VerticalAlignment="Center" HorizontalAlignment="Right"
+                                           Classes="mono volText"
+                                           Classes.muted="{Binding IsMuted}"
+                                           FontSize="12" Margin="4,0"/>
+
+                                <!-- Mute toggle -->
+                                <Button Grid.Column="5" Classes="icon" VerticalAlignment="Center"
+                                        ToolTip.Tip="Toggle mute"
+                                        Command="{Binding $parent[ItemsControl].DataContext.MuteChannelCommand}"
+                                        CommandParameter="{Binding ChannelId}">
+                                    <TextBlock FontSize="11" TextAlignment="Center"
+                                               Classes="muteGlyph"
+                                               Classes.muted="{Binding IsMuted}"
+                                               Text="{Binding IsMuted, Converter={StaticResource MuteGlyph}}"/>
+                                </Button>
+
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+    </Grid>
+</UserControl>

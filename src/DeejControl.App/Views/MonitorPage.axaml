@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DeejControl.Views.MonitorPage"
+             Background="{StaticResource BgBrush}">
+    <Grid RowDefinitions="Auto,*,Auto,Auto">
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="24,16,24,12" ColumnDefinitions="*,Auto">
+            <StackPanel>
+                <TextBlock Text="Serial monitor" Classes="pageTitle"/>
+                <TextBlock Text="Raw traffic on the serial link — for debugging the firmware." Classes="pageSub"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Theme="{StaticResource MiniCheck}" Content="autoscroll" Margin="0,0,12,0"
+                          IsChecked="{Binding AutoScrollEnabled}"/>
+                <Button Content="Clear" Command="{Binding ClearLogCommand}" Padding="8,4"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Log console -->
+        <Border Grid.Row="1" Margin="24,0,24,0"
+                Background="{StaticResource PanelBrush}"
+                BorderBrush="{StaticResource BorderLineBrush}"
+                BorderThickness="1" CornerRadius="6,6,0,0">
+            <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding LogEntries}" Padding="4,4">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,1" ColumnDefinitions="78,20,*">
+                                <TextBlock Grid.Column="0" Text="{Binding Timestamp}" Classes="mono"
+                                           FontSize="10" Foreground="{StaticResource TextGhostBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Direction, Converter={StaticResource DirSymbol}}"
+                                           Foreground="{Binding Direction, Converter={StaticResource DirBrush}}"
+                                           Classes="mono" FontSize="12"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Data}"
+                                           Foreground="{Binding Direction, Converter={StaticResource DirDataBrush}}"
+                                           Classes="mono" FontSize="11"
+                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Send input -->
+        <Border Grid.Row="2" Margin="24,0,24,0"
+                Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource BorderLineBrush}"
+                BorderThickness="1,0,1,1" CornerRadius="0,0,6,6" Padding="8,6">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Grid.Column="0" Text="›" Classes="mono" FontSize="14"
+                           Foreground="{StaticResource TextGhostBrush}" VerticalAlignment="Center" Margin="4,0,8,0"/>
+                <TextBox Grid.Column="1" Text="{Binding SendText}" IsEnabled="{Binding IsConnected}"
+                         Background="Transparent" BorderThickness="0" Padding="0,4" Classes="mono" FontSize="12">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding SendSerialCommand}"/>
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <Button Grid.Column="2" Content="Send" Command="{Binding SendSerialCommand}" Padding="10,4"/>
+            </Grid>
+        </Border>
+
+        <!-- Footer hint -->
+        <TextBlock Grid.Row="3" Margin="24,8,24,16" FontSize="11"
+                   Foreground="{StaticResource TextGhostBrush}" TextWrapping="Wrap">
+            <Run Text="Each "/><Run Text="← rx" Foreground="#3FB950"/><Run Text=" frame is raw serial from the device. "/><Run Text="→ tx" Foreground="#A78BFA"/><Run Text=" lines are commands sent to the device."/>
+        </TextBlock>
+
+    </Grid>
+</UserControl>

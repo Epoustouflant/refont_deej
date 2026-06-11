@@ -5,6 +5,7 @@
 [Oo]bj/
 artifacts/
 out/
+dist/
 TestResults/
 
 # User-specific files

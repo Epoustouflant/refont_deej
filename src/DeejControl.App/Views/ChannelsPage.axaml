@@ -1,0 +1,177 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DeejControl.Views.ChannelsPage"
+             Background="{StaticResource BgBrush}">
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="24,16,24,12" ColumnDefinitions="*,Auto">
+            <StackPanel>
+                <TextBlock Text="Channels" Classes="pageTitle"/>
+                <TextBlock Text="Map each hardware input to what it should control." Classes="pageSub"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="+ Add channel" Classes="primary" VerticalAlignment="Center"
+                    Command="{Binding AddChannelCommand}"
+                    IsVisible="{Binding IsEditingChannel, Converter={StaticResource InvBool}}"/>
+        </Grid>
+
+        <!-- List + editor -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+
+            <!-- Channel list -->
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding ConfigChannels}" Margin="24,0,12,20">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{StaticResource BorderLineBrush}" BorderThickness="0,0,0,1"
+                                    Background="Transparent" Margin="0,0,0,1">
+                                <Grid Height="56" ColumnDefinitions="32,*,Auto,60">
+
+                                    <!-- Slot # -->
+                                    <TextBlock Grid.Column="0" Text="{Binding Slot}"
+                                               VerticalAlignment="Center" HorizontalAlignment="Center"
+                                               Classes="mono" FontSize="14" Foreground="{StaticResource TextGhostBrush}"/>
+
+                                    <!-- Name + meta -->
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0">
+                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Medium"
+                                                   Foreground="{StaticResource TextHiBrush}" TextTrimming="CharacterEllipsis"/>
+                                        <Panel>
+                                            <TextBlock Text="master output" Classes="mono" FontSize="10"
+                                                       Foreground="{StaticResource TextGhostBrush}"
+                                                       IsVisible="{Binding IsMaster}"/>
+                                            <TextBlock Text="{Binding Target}" Classes="mono" FontSize="10"
+                                                       Foreground="{StaticResource TextGhostBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       IsVisible="{Binding IsProcess}"/>
+                                        </Panel>
+                                    </StackPanel>
+
+                                    <!-- Input badge -->
+                                    <Border Grid.Column="2" Padding="6,2" CornerRadius="3" Margin="4,0"
+                                            VerticalAlignment="Center"
+                                            Classes="typeChip"
+                                            Classes.enc="{Binding Input, Converter={StaticResource StrEq}, ConverterParameter=encoder}">
+                                        <TextBlock FontSize="9" Classes="chipText"
+                                                   Classes.enc="{Binding Input, Converter={StaticResource StrEq}, ConverterParameter=encoder}"
+                                                   Text="{Binding Input, Converter={StaticResource InputChip}}"/>
+                                    </Border>
+
+                                    <!-- Edit / Delete -->
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Classes="icon" Width="26" Height="26" ToolTip.Tip="Edit"
+                                                Command="{Binding $parent[ItemsControl].DataContext.EditChannelCommand}"
+                                                CommandParameter="{Binding}">
+                                            <TextBlock Text="✎" FontSize="12" Foreground="{StaticResource TextLoBrush}"/>
+                                        </Button>
+                                        <Button Classes="icon" Width="26" Height="26" ToolTip.Tip="Delete"
+                                                Command="{Binding $parent[ItemsControl].DataContext.DeleteChannelCommand}"
+                                                CommandParameter="{Binding}">
+                                            <TextBlock Text="✕" FontSize="11" Foreground="{StaticResource RedBrush}"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Editor panel -->
+            <Border Grid.Column="1" Width="360"
+                    Background="{StaticResource PanelBrush}"
+                    BorderBrush="{StaticResource BorderLineBrush}"
+                    BorderThickness="1,0,0,0"
+                    IsVisible="{Binding IsEditingChannel}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="20,16,20,20" DataContext="{Binding ChannelDraft}">
+
+                        <!-- Editor header -->
+                        <Grid Margin="0,0,0,16">
+                            <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextHiBrush}"
+                                       Text="{Binding $parent[UserControl].DataContext.IsNewChannel, Converter={StaticResource BoolSelect}, ConverterParameter='New channel|Edit channel'}"/>
+                            <Button HorizontalAlignment="Right" Classes="icon"
+                                    Command="{Binding $parent[UserControl].DataContext.CancelDraftCommand}">
+                                <TextBlock Text="✕" FontSize="12" Foreground="{StaticResource TextGhostBrush}"/>
+                            </Button>
+                        </Grid>
+
+                        <!-- Name -->
+                        <TextBlock Text="Channel name" Classes="fieldLabel"/>
+                        <TextBox Text="{Binding Name}" Margin="0,0,0,14"/>
+
+                        <!-- Hardware input -->
+                        <TextBlock Text="Hardware input" Classes="fieldLabel"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <RadioButton GroupName="HwInput" Content="Pot" Theme="{StaticResource SegRadio}"
+                                         IsChecked="{Binding Input, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=pot}"/>
+                            <RadioButton GroupName="HwInput" Content="Encoder" Theme="{StaticResource SegRadio}" Margin="4,0,0,0"
+                                         IsChecked="{Binding Input, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=encoder}"/>
+                        </StackPanel>
+
+                        <!-- Slot -->
+                        <TextBlock Text="Slot index" Classes="fieldLabel"/>
+                        <TextBox Text="{Binding Slot}" Classes="mono" Margin="0,0,0,14"/>
+
+                        <!-- Target type -->
+                        <TextBlock Text="Controls" Classes="fieldLabel"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <RadioButton GroupName="TargetType" Content="Master output" Theme="{StaticResource SegRadio}"
+                                         IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=master}"/>
+                            <RadioButton GroupName="TargetType" Content="Specific app" Theme="{StaticResource SegRadio}" Margin="4,0,0,0"
+                                         IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=process}"/>
+                        </StackPanel>
+
+                        <!-- Process selector -->
+                        <StackPanel IsVisible="{Binding IsProcess}">
+                            <TextBlock Text="Process name" Classes="fieldLabel"/>
+                            <TextBox Text="{Binding Target}" Classes="mono" Margin="0,0,0,6"/>
+
+                            <TextBlock Text="Detected sessions:" Classes="fieldLabel" Margin="0,4,0,4"/>
+                            <Border BorderBrush="{StaticResource BorderLineBrush}" BorderThickness="1"
+                                    CornerRadius="5" MaxHeight="150" Margin="0,0,0,6">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding $parent[UserControl].DataContext.RunningAudioProcesses}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Background="Transparent" BorderThickness="0"
+                                                        HorizontalContentAlignment="Left" HorizontalAlignment="Stretch"
+                                                        Padding="8,5" CornerRadius="0"
+                                                        Command="{Binding $parent[UserControl].DataContext.ToggleProcessInDraftCommand}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="{Binding}" Classes="mono" FontSize="11"
+                                                               Foreground="{StaticResource TextLoBrush}"/>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Border>
+                            <Button Content="Refresh detected sessions" HorizontalAlignment="Left" Margin="0,0,0,14"
+                                    Command="{Binding $parent[UserControl].DataContext.RefreshProcessesCommand}"/>
+                        </StackPanel>
+
+                        <!-- Master note -->
+                        <Border IsVisible="{Binding IsMaster}" Padding="10,8" CornerRadius="5" Margin="0,0,0,14"
+                                Background="#0D1C0D" BorderBrush="#1A3A1A" BorderThickness="1">
+                            <TextBlock Text="Controls the system master volume device."
+                                       FontSize="12" Foreground="#4A9E4A" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <!-- Save / Cancel -->
+                        <Grid Margin="0,4,0,0" ColumnDefinitions="*,8,Auto">
+                            <Button Grid.Column="0" HorizontalAlignment="Stretch" Classes="primary"
+                                    Command="{Binding $parent[UserControl].DataContext.SaveDraftCommand}"
+                                    Content="{Binding $parent[UserControl].DataContext.IsNewChannel, Converter={StaticResource BoolSelect}, ConverterParameter='Add channel|Save changes'}"/>
+                            <Button Grid.Column="2" Content="Cancel"
+                                    Command="{Binding $parent[UserControl].DataContext.CancelDraftCommand}"/>
+                        </Grid>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+        </Grid>
+    </Grid>
+</UserControl>

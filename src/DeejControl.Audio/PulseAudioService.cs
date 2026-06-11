@@ -1,0 +1,336 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using DeejControl.Models;
+
+namespace DeejControl.Services;
+
+/// <summary>
+/// Linux audio backend driving PulseAudio (or PipeWire via the pipewire-pulse shim)
+/// through the `pactl` CLI. No native dependency — robust across distros.
+///
+/// Mapping model (mirrors the Windows session model):
+///   master  → the default sink (system output)
+///   process → all "sink-inputs" (per-application streams) whose owning process
+///             matches the configured target by binary name, app name, or PID.
+/// </summary>
+public class PulseAudioService : IAudioService
+{
+    private bool _available;
+
+    private static readonly Regex PercentRegex = new(@"(\d+)%", RegexOptions.Compiled);
+
+    public void Initialize()
+    {
+        // Probe pactl. Don't hard-crash if missing — the UI/serial should still run;
+        // audio control just won't work until the user installs pulseaudio-utils.
+        var info = Run("info");
+        _available = info.ok && !string.IsNullOrWhiteSpace(info.stdout);
+        if (!_available)
+        {
+            Console.WriteLine(
+                "[PulseAudioService] `pactl` unavailable. Install it with: " +
+                "sudo apt install pulseaudio-utils  (works with PulseAudio and PipeWire).");
+        }
+    }
+
+    // ── Master (default sink) ─────────────────────────────────────────────
+    public float GetMasterVolume()
+    {
+        var r = Run("get-sink-volume @DEFAULT_SINK@");
+        if (!r.ok) return 0f;
+        var m = PercentRegex.Match(r.stdout);
+        if (m.Success && int.TryParse(m.Groups[1].Value, out var pct))
+            return Math.Clamp(pct / 100f, 0f, 1f);
+        return 0f;
+    }
+
+    public void SetMasterVolume(float volume)
+    {
+        var pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
+        Run($"set-sink-volume @DEFAULT_SINK@ {pct.ToString(CultureInfo.InvariantCulture)}%");
+    }
+
+    public bool GetMasterMute()
+    {
+        var r = Run("get-sink-mute @DEFAULT_SINK@");
+        return r.ok && r.stdout.Contains("yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void SetMasterMute(bool mute)
+        => Run($"set-sink-mute @DEFAULT_SINK@ {(mute ? 1 : 0)}");
+
+    public void ToggleMasterMute() => SetMasterMute(!GetMasterMute());
+
+    // ── Per-process (sink-inputs) ─────────────────────────────────────────
+    public float GetProcessVolume(string processName)
+    {
+        var inputs = MatchingInputs(processName);
+        if (inputs.Count == 0) return 0f;
+        // Mirror Windows: report the highest stream volume for the process.
+        return Math.Clamp(inputs.Max(i => i.VolumePercent) / 100f, 0f, 1f);
+    }
+
+    public void SetProcessVolume(string processName, float volume)
+    {
+        var pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
+        foreach (var input in MatchingInputs(processName))
+            Run($"set-sink-input-volume {input.Index} {pct.ToString(CultureInfo.InvariantCulture)}%");
+    }
+
+    public bool GetProcessMute(string processName)
+    {
+        var inputs = MatchingInputs(processName);
+        return inputs.Count > 0 && inputs.All(i => i.Muted);
+    }
+
+    public void SetProcessMute(string processName, bool mute)
+    {
+        foreach (var input in MatchingInputs(processName))
+            Run($"set-sink-input-mute {input.Index} {(mute ? 1 : 0)}");
+    }
+
+    public void ToggleProcessMute(string processName)
+        => SetProcessMute(processName, !GetProcessMute(processName));
+
+    public List<string> GetRunningAudioProcesses()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var input in ParseSinkInputs())
+        {
+            var name = !string.IsNullOrWhiteSpace(input.Binary) ? input.Binary
+                     : !string.IsNullOrWhiteSpace(input.AppName) ? input.AppName
+                     : null;
+            if (name != null) names.Add(name);
+        }
+        return names.OrderBy(n => n).ToList();
+    }
+
+    public ChannelState GetChannelState(Channel channel)
+    {
+        var state = new ChannelState
+        {
+            ChannelId = channel.Id,
+            Name = channel.Name,
+            Target = channel.Target,
+            Input = channel.Input
+        };
+
+        if (channel.TargetType == "master")
+        {
+            state.Volume = GetMasterVolume() * 100f;
+            state.IsMuted = GetMasterMute();
+            state.IsActive = true;
+        }
+        else
+        {
+            var inputs = MatchingInputs(channel.Target);
+
+            state.Volume = inputs.Count == 0 ? 0f : inputs.Max(i => i.VolumePercent);
+            state.IsMuted = inputs.Count > 0 && inputs.All(i => i.Muted);
+
+            state.IsActive = channel.LedMode == "session"
+                ? inputs.Any(i => !i.Corked)   // a non-corked stream ≈ actively playing
+                : ProcessIsRunning(channel.Target);
+        }
+
+        state.Volume = AudioStateHelper.SnapVolumeForDisplay(state.Volume);
+        state.LedState = AudioStateHelper.ComputeLedState(state.IsActive, state.IsMuted);
+        return state;
+    }
+
+    public void Dispose() { /* nothing to release — pactl is stateless */ }
+
+    // ── Matching ──────────────────────────────────────────────────────────
+    private List<SinkInput> MatchingInputs(string target)
+    {
+        var normalized = AudioStateHelper.NormalizeProcessName(target);
+        if (string.IsNullOrWhiteSpace(normalized))
+            return new List<SinkInput>();
+
+        return ParseSinkInputs()
+            .Where(i => Matches(i, normalized))
+            .ToList();
+    }
+
+    private static bool Matches(SinkInput input, string normalizedTarget)
+    {
+        // Binary name (basename), application name, or the process comm via PID.
+        if (!string.IsNullOrEmpty(input.Binary) &&
+            string.Equals(StripPath(input.Binary), normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!string.IsNullOrEmpty(input.AppName) &&
+            string.Equals(input.AppName, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (input.Pid is int pid)
+        {
+            var comm = ProcessComm(pid);
+            if (!string.IsNullOrEmpty(comm) &&
+                string.Equals(comm, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool ProcessIsRunning(string processName)
+    {
+        try
+        {
+            var normalized = AudioStateHelper.NormalizeProcessName(processName);
+            if (string.IsNullOrWhiteSpace(normalized)) return false;
+            return Process.GetProcessesByName(normalized).Length > 0;
+        }
+        catch { return false; }
+    }
+
+    private static string ProcessComm(int pid)
+    {
+        try
+        {
+            var path = $"/proc/{pid}/comm";
+            if (File.Exists(path))
+                return File.ReadAllText(path).Trim();
+        }
+        catch { }
+        return "";
+    }
+
+    private static string StripPath(string binary)
+    {
+        try { return Path.GetFileName(binary); } catch { return binary; }
+    }
+
+    // ── pactl parsing ─────────────────────────────────────────────────────
+    private sealed class SinkInput
+    {
+        public int Index;
+        public float VolumePercent;
+        public bool Muted;
+        public bool Corked;
+        public int? Pid;
+        public string Binary = "";
+        public string AppName = "";
+    }
+
+    /// <summary>Parse `pactl list sink-inputs` into structured per-stream records.</summary>
+    private List<SinkInput> ParseSinkInputs()
+    {
+        var result = new List<SinkInput>();
+        var r = Run("list sink-inputs");
+        if (!r.ok) return result;
+
+        SinkInput? current = null;
+        var sawVolume = false;
+
+        foreach (var rawLine in r.stdout.Split('\n'))
+        {
+            var line = rawLine.TrimEnd();
+            var trimmed = line.TrimStart();
+
+            if (trimmed.StartsWith("Sink Input #", StringComparison.Ordinal))
+            {
+                if (current != null) result.Add(current);
+                current = new SinkInput();
+                sawVolume = false;
+                var idx = trimmed["Sink Input #".Length..].Trim();
+                if (int.TryParse(idx, out var n)) current.Index = n;
+                continue;
+            }
+
+            if (current == null) continue;
+
+            // The first "Volume:" line in a block is the stream volume.
+            if (!sawVolume && trimmed.StartsWith("Volume:", StringComparison.Ordinal))
+            {
+                var m = PercentRegex.Match(trimmed);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out var pct))
+                    current.VolumePercent = pct;
+                sawVolume = true;
+                continue;
+            }
+
+            if (trimmed.StartsWith("Mute:", StringComparison.Ordinal))
+            {
+                current.Muted = trimmed.Contains("yes", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            if (trimmed.StartsWith("Corked:", StringComparison.Ordinal))
+            {
+                current.Corked = trimmed.Contains("yes", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            // Properties (indented under "Properties:")
+            if (trimmed.StartsWith("application.process.id", StringComparison.Ordinal))
+            {
+                var val = PropValue(trimmed);
+                if (int.TryParse(val, out var pid)) current.Pid = pid;
+                continue;
+            }
+            if (trimmed.StartsWith("application.process.binary", StringComparison.Ordinal))
+            {
+                current.Binary = PropValue(trimmed);
+                continue;
+            }
+            if (trimmed.StartsWith("application.name", StringComparison.Ordinal))
+            {
+                current.AppName = PropValue(trimmed);
+                continue;
+            }
+        }
+
+        if (current != null) result.Add(current);
+        return result;
+    }
+
+    // Parses lines like:  application.process.binary = "chrome"
+    private static string PropValue(string line)
+    {
+        var eq = line.IndexOf('=');
+        if (eq < 0) return "";
+        var val = line[(eq + 1)..].Trim();
+        if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
+            val = val[1..^1];
+        return val.Trim();
+    }
+
+    // ── Process runner ────────────────────────────────────────────────────
+    private (bool ok, string stdout) Run(string arguments)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "pactl",
+                Arguments = arguments,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            // Force C locale so labels stay "Volume:/Mute:/Corked:/yes/no" regardless of system language.
+            psi.Environment["LC_ALL"] = "C";
+            psi.Environment["LANG"] = "C";
+
+            using var p = Process.Start(psi);
+            if (p == null) return (false, "");
+
+            var stdout = p.StandardOutput.ReadToEnd();
+            if (!p.WaitForExit(2500))
+            {
+                try { p.Kill(true); } catch { }
+                return (false, "");
+            }
+            return (p.ExitCode == 0, stdout);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PulseAudioService] pactl {arguments} failed: {ex.Message}");
+            return (false, "");
+        }
+    }
+}

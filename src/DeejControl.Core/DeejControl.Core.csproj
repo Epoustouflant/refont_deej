@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>DeejControl</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Cross-platform: works on Windows (COMx) and Linux (/dev/ttyACMx, /dev/ttyUSBx) -->
+    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

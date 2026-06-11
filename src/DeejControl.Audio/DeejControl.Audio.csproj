@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Multi-target: the Windows build gets NAudio + WindowsAudioService;
+         the plain net10.0 build (used for Linux) gets only PulseAudioService. -->
+    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>DeejControl</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DeejControl.Core\DeejControl.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Windows-only audio backend (NAudio / Windows Core Audio).
+       The 'WINDOWS' preprocessor symbol is defined automatically for the -windows TFM. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+</Project>

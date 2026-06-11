@@ -1,0 +1,334 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="using:DeejControl.Converters"
+             x:Class="DeejControl.App"
+             RequestedThemeVariant="Dark">
+
+    <Application.Resources>
+        <!-- ── Brushes ──────────────────────────────────────────── -->
+        <SolidColorBrush x:Key="BgBrush"         Color="#0C0D10"/>
+        <SolidColorBrush x:Key="SurfaceBrush"    Color="#13151A"/>
+        <SolidColorBrush x:Key="PanelBrush"      Color="#181B22"/>
+        <SolidColorBrush x:Key="BorderLineBrush" Color="#1E2228"/>
+        <SolidColorBrush x:Key="AccentBrush"     Color="#A78BFA"/>
+        <SolidColorBrush x:Key="AccentSoftBrush" Color="#30A78BFA"/>
+        <SolidColorBrush x:Key="TextHiBrush"     Color="#E8EBF0"/>
+        <SolidColorBrush x:Key="TextLoBrush"     Color="#8B92A0"/>
+        <SolidColorBrush x:Key="TextGhostBrush"  Color="#626570"/>
+        <SolidColorBrush x:Key="GreenBrush"      Color="#3FB950"/>
+        <SolidColorBrush x:Key="RedBrush"        Color="#F85149"/>
+
+        <!-- ── Fonts (fallback chain keeps the look on Linux where Segoe UI/Consolas are absent) ── -->
+        <FontFamily x:Key="UiFont">Segoe UI,Inter,Ubuntu,DejaVu Sans,sans-serif</FontFamily>
+        <FontFamily x:Key="MonoFont">Consolas,Cascadia Mono,Ubuntu Mono,DejaVu Sans Mono,monospace</FontFamily>
+
+        <!-- ── Converters ──────────────────────────────────────── -->
+        <conv:InverseBoolConverter        x:Key="InvBool"/>
+        <conv:StringEqualsConverter       x:Key="StrEq"/>
+        <conv:StringEqBoolConverter       x:Key="StrEqBool"/>
+        <conv:DirectionBrushConverter     x:Key="DirBrush"/>
+        <conv:DirectionSymbolConverter    x:Key="DirSymbol"/>
+        <conv:DirectionDataBrushConverter x:Key="DirDataBrush"/>
+        <conv:BoolSelectConverter         x:Key="BoolSelect"/>
+        <conv:InputChipTextConverter      x:Key="InputChip"/>
+        <conv:MuteGlyphConverter          x:Key="MuteGlyph"/>
+
+        <!-- ── Segmented RadioButton (pot/encoder, master/app, baud) ── -->
+        <ControlTheme x:Key="SegRadio" TargetType="RadioButton">
+            <Setter Property="Background"      Value="Transparent"/>
+            <Setter Property="BorderBrush"     Value="{StaticResource BorderLineBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground"      Value="{StaticResource TextLoBrush}"/>
+            <Setter Property="FontSize"        Value="12"/>
+            <Setter Property="Padding"         Value="14,6"/>
+            <Setter Property="Cursor"          Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="root"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#root">
+                <Setter Property="Background" Value="#1A1E26"/>
+            </Style>
+            <Style Selector="^:checked /template/ Border#root">
+                <Setter Property="Background"  Value="{StaticResource AccentSoftBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            </Style>
+            <Style Selector="^:checked">
+                <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity" Value="0.4"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- ── Volume meter ProgressBar ─────────────────────────── -->
+        <ControlTheme x:Key="VolumeBar" TargetType="ProgressBar">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid>
+                        <Border Background="#1E2028" CornerRadius="2" Height="4"/>
+                        <Border Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="2" Height="4">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                    <GradientStop Color="#A78BFA" Offset="0"/>
+                                    <GradientStop Color="#C4B5FD" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <!-- ── Mini checkbox (autoscroll) ───────────────────────── -->
+        <ControlTheme x:Key="MiniCheck" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource TextGhostBrush}"/>
+            <Setter Property="FontSize"   Value="11"/>
+            <Setter Property="Cursor"     Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Name="box" Width="14" Height="14" CornerRadius="3" Margin="0,0,6,0"
+                                BorderBrush="{StaticResource BorderLineBrush}" BorderThickness="1"
+                                Background="Transparent" VerticalAlignment="Center">
+                            <TextBlock Name="chk" Text="✓" FontSize="10"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource AccentBrush}" IsVisible="False"/>
+                        </Border>
+                        <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:checked /template/ Border#box">
+                <Setter Property="Background"  Value="{StaticResource AccentSoftBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            </Style>
+            <Style Selector="^:checked /template/ TextBlock#chk">
+                <Setter Property="IsVisible" Value="True"/>
+            </Style>
+        </ControlTheme>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+
+        <!-- Default window font -->
+        <Style Selector="Window">
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+        </Style>
+
+        <!-- ── Text classes (replace WPF named TextBlock styles) ── -->
+        <Style Selector="TextBlock.pageTitle">
+            <Setter Property="FontSize"   Value="17"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextHiBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.pageSub">
+            <Setter Property="FontSize"   Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource TextGhostBrush}"/>
+            <Setter Property="Margin"     Value="0,2,0,0"/>
+        </Style>
+        <Style Selector="TextBlock.fieldLabel">
+            <Setter Property="FontSize"   Value="11"/>
+            <Setter Property="Foreground" Value="{StaticResource TextLoBrush}"/>
+            <Setter Property="Margin"     Value="0,0,0,4"/>
+        </Style>
+        <Style Selector="TextBlock.mono">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        </Style>
+
+        <!-- ── Button (default) ─────────────────────────────────── -->
+        <Style Selector="Button">
+            <Setter Property="Background"      Value="Transparent"/>
+            <Setter Property="BorderBrush"     Value="{StaticResource BorderLineBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground"      Value="{StaticResource TextLoBrush}"/>
+            <Setter Property="FontSize"        Value="12"/>
+            <Setter Property="Padding"         Value="10,5"/>
+            <Setter Property="CornerRadius"    Value="5"/>
+            <Setter Property="Cursor"          Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment"   Value="Center"/>
+        </Style>
+        <Style Selector="Button:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource TextHiBrush}"/>
+        </Style>
+        <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1A1E26"/>
+        </Style>
+        <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#20253A"/>
+        </Style>
+        <Style Selector="Button:disabled">
+            <Setter Property="Opacity" Value="0.4"/>
+        </Style>
+
+        <!-- Primary -->
+        <Style Selector="Button.primary">
+            <Setter Property="Background"  Value="{StaticResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground"  Value="White"/>
+            <Setter Property="FontWeight"  Value="Medium"/>
+        </Style>
+        <Style Selector="Button.primary:pointerover">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#B9A4FB"/>
+        </Style>
+
+        <!-- Danger -->
+        <Style Selector="Button.danger">
+            <Setter Property="BorderBrush" Value="{StaticResource RedBrush}"/>
+            <Setter Property="Foreground"  Value="{StaticResource RedBrush}"/>
+        </Style>
+        <Style Selector="Button.danger:pointerover">
+            <Setter Property="Foreground" Value="{StaticResource RedBrush}"/>
+        </Style>
+
+        <!-- Icon button (borderless square) -->
+        <Style Selector="Button.icon">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground"      Value="{StaticResource TextGhostBrush}"/>
+            <Setter Property="Width"           Value="28"/>
+            <Setter Property="Height"          Value="28"/>
+            <Setter Property="Padding"         Value="0"/>
+            <Setter Property="CornerRadius"    Value="4"/>
+        </Style>
+
+        <!-- Title-bar window buttons -->
+        <Style Selector="Button.win">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground"      Value="{StaticResource TextGhostBrush}"/>
+            <Setter Property="Width"           Value="46"/>
+            <Setter Property="Height"          Value="38"/>
+            <Setter Property="FontSize"        Value="13"/>
+            <Setter Property="Padding"         Value="0"/>
+            <Setter Property="CornerRadius"    Value="0"/>
+        </Style>
+        <Style Selector="Button.winclose:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#C42B1C"/>
+        </Style>
+        <Style Selector="Button.winclose:pointerover">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <!-- Tab buttons -->
+        <Style Selector="Button.tab">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Height"          Value="46"/>
+            <Setter Property="Padding"         Value="0"/>
+            <Setter Property="CornerRadius"    Value="0"/>
+            <Setter Property="Background"      Value="Transparent"/>
+        </Style>
+
+        <!-- Tab labels (active vs idle via Classes.active) -->
+        <Style Selector="TextBlock.tabLabel">
+            <Setter Property="Foreground" Value="{StaticResource TextGhostBrush}"/>
+            <Setter Property="FontSize"   Value="13"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Margin"     Value="0,0,0,4"/>
+        </Style>
+        <Style Selector="TextBlock.tabLabel.active">
+            <Setter Property="Foreground" Value="{StaticResource TextHiBrush}"/>
+        </Style>
+
+        <!-- Status dot (red default, green when connected) -->
+        <Style Selector="Ellipse.statusDot">
+            <Setter Property="Fill" Value="{StaticResource RedBrush}"/>
+        </Style>
+        <Style Selector="Ellipse.statusDot.connected">
+            <Setter Property="Fill" Value="{StaticResource GreenBrush}"/>
+        </Style>
+
+        <!-- ── TextBox ───────────────────────────────────────────── -->
+        <Style Selector="TextBox">
+            <Setter Property="Background"      Value="{StaticResource PanelBrush}"/>
+            <Setter Property="Foreground"      Value="{StaticResource TextHiBrush}"/>
+            <Setter Property="BorderBrush"     Value="{StaticResource BorderLineBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius"    Value="5"/>
+            <Setter Property="FontSize"        Value="12"/>
+            <Setter Property="Padding"         Value="8,6"/>
+            <Setter Property="CaretBrush"      Value="{StaticResource AccentBrush}"/>
+        </Style>
+        <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+        </Style>
+        <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="{StaticResource BorderLineBrush}"/>
+        </Style>
+
+        <!-- ── Input type chip (POT / ENC) ──────────────────────── -->
+        <Style Selector="Border.typeChip">
+            <Setter Property="Background" Value="#1C1F28"/>
+        </Style>
+        <Style Selector="Border.typeChip.enc">
+            <Setter Property="Background" Value="#211A33"/>
+        </Style>
+        <Style Selector="TextBlock.chipText">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#505660"/>
+        </Style>
+        <Style Selector="TextBlock.chipText.enc">
+            <Setter Property="Foreground" Value="#A78BFA"/>
+        </Style>
+
+        <!-- ── Mixer volume text / mute glyph ───────────────────── -->
+        <Style Selector="TextBlock.volText">
+            <Setter Property="Foreground" Value="{StaticResource TextLoBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.volText.muted">
+            <Setter Property="Foreground" Value="{StaticResource RedBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.muteGlyph">
+            <Setter Property="Foreground" Value="{StaticResource TextGhostBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.muteGlyph.muted">
+            <Setter Property="Foreground" Value="{StaticResource RedBrush}"/>
+        </Style>
+
+        <!-- ── Connection page state-driven surfaces ────────────── -->
+        <Style Selector="Border.statusCard">
+            <Setter Property="Background"  Value="#0D1014"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderLineBrush}"/>
+        </Style>
+        <Style Selector="Border.statusCard.connected">
+            <Setter Property="Background"  Value="#0A1A0A"/>
+            <Setter Property="BorderBrush" Value="#1A3A1A"/>
+        </Style>
+        <Style Selector="Border.connRing">
+            <Setter Property="Background"  Value="#1A1C24"/>
+            <Setter Property="BorderBrush" Value="#2A2E3A"/>
+        </Style>
+        <Style Selector="Border.connRing.connected">
+            <Setter Property="Background"  Value="#0A2A0A"/>
+            <Setter Property="BorderBrush" Value="{StaticResource GreenBrush}"/>
+        </Style>
+        <Style Selector="Ellipse.connRingDot">
+            <Setter Property="Fill" Value="#3A3E4A"/>
+        </Style>
+        <Style Selector="Ellipse.connRingDot.connected">
+            <Setter Property="Fill" Value="{StaticResource GreenBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.connTitle">
+            <Setter Property="Foreground" Value="{StaticResource TextLoBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.connTitle.connected">
+            <Setter Property="Foreground" Value="{StaticResource GreenBrush}"/>
+        </Style>
+    </Application.Styles>
+</Application>

@@ -1,20 +1,42 @@
 # refont_deej
 
-Petit contrôleur de volume Windows en WPF pour piloter le son par canal via Arduino (potentiomètres / encodeurs), avec OSD et LEDs.
+Contrôleur de volume **cross-platform (Windows + Linux/Ubuntu)** en Avalonia pour piloter le son par canal via Arduino (potentiomètres / encodeurs), avec OSD et LEDs. Une seule base de code, l'UI est partagée ; seule la couche audio diffère selon l'OS et est choisie au runtime.
 
 ## Stack
 
-- Windows 10/11
-- .NET 8 Runtime
+- .NET 10, **Avalonia 11** (UI cross-platform)
+- Windows 10/11 → backend audio **NAudio** (Core Audio / WASAPI)
+- Linux (Ubuntu) → backend audio **PulseAudio / PipeWire** via `pactl`
 - Arduino connecté via USB (port série)
 
 ## Installation
 
-1. Compiler le projet :
-   ```bash
-   cd src/DeejControl
-   dotnet build -c Release
-   ```
+Compiler la solution :
+```bash
+dotnet build -c Release
+```
+
+### Lancer (dev)
+```bash
+# Windows
+dotnet run --project src/DeejControl.App -f net10.0-windows
+# Linux
+dotnet run --project src/DeejControl.App -f net10.0
+```
+
+### Publier (self-contained, sans runtime à installer)
+```powershell
+powershell scripts/publish-windows.ps1   # → dist/win-x64/DeejControl.exe
+powershell scripts/publish-linux.ps1     # → dist/linux-x64/  (copier sur Ubuntu)
+```
+
+### Prérequis Linux
+```bash
+sudo apt install pulseaudio-utils      # fournit pactl (OK aussi sous PipeWire)
+sudo usermod -aG dialout $USER         # accès au port série, puis re-login
+cd dist/linux-x64 && chmod +x run.sh && ./run.sh
+```
+Le port série est `/dev/ttyACM0` ou `/dev/ttyUSB0` sous Linux (au lieu de `COMx`).
 
 ## Configuration
 
@@ -81,33 +103,34 @@ LED s'allume si processus existe (même sans son)
 
 ## Architecture
 
-```
-DeejOrchestrator
-├── ConfigService (JSON)
-├── SerialService (Arduino communication)
-├── AudioService (NAudio/Windows Core Audio)
-├── OsdService (Popup overlay)
-└── LedController (LED status updates)
-```
+3 projets : le cœur portable, la couche audio à deux backends, et l'UI Avalonia.
 
-## Développement
-
-### Structure du projet
 ```
-src/DeejControl/
-├── Models/           # Configuration, Events
-├── Services/         # Logic métier
-├── Views/           # UI Windows
-├── ViewModels/      # MVVM ViewModels
-├── App.xaml        # Application WPF
-└── MainWindow.xaml # Interface principale
+DeejControl.Core (net10.0)            # cerveau portable, aucune dépendance UI/audio natif
+├── DeejOrchestrator                  # logique centrale
+├── SerialService                     # communication Arduino
+├── ConfigService                     # config.json
+├── LedController                     # MAJ LEDs (10 Hz)
+├── IAudioService / IOsdService       # interfaces (injectées)
+└── AudioStateHelper                  # règles volume/LED partagées
+
+DeejControl.Audio (net10.0 ; net10.0-windows)
+├── WindowsAudioService  (#if WINDOWS, NAudio)
+├── PulseAudioService    (Linux, pactl)
+└── AudioServiceFactory  (choix runtime)
+
+DeejControl.App (Avalonia, net10.0 ; net10.0-windows)
+├── MainWindow + Views/ (Mixer, Channels, Connection, Monitor, OSD)
+├── ViewModels/ (MVVM)
+└── App.axaml.cs (composition root + TrayIcon)
 ```
 
 ### Dépendances
-- NAudio (Core Audio API)
-- System.IO.Ports (Communication série)
-- System.Text.Json (Configuration)
-- WPF (.NET 8)
+- Avalonia 11 (UI cross-platform)
+- NAudio (audio Windows, cible -windows uniquement)
+- pactl / pulseaudio-utils (audio Linux, fourni par le système)
+- System.IO.Ports (communication série)
+- System.Text.Json (configuration)
 
 ## Test
 
