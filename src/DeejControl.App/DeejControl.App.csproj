@@ -13,9 +13,10 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
-    <!-- Ship a starter config next to the binary (app still auto-creates one if missing) -->
-    <None Include="config.json" Condition="Exists('config.json')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- No config.json is shipped or copied here: ConfigService writes its own default on first
+       run, into a per-user config directory (see ConfigService.ConfigDir), not next to the
+       binary — a self-contained install under Program Files/opt is often not writable. -->
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.17" />
