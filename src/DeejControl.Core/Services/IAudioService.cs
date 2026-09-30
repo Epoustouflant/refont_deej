@@ -23,6 +23,17 @@ public interface IAudioService : IDisposable
     void SetProcessMute(string processName, bool mute);
     void ToggleProcessMute(string processName);
 
+    /// <summary>
+    /// Processes claimed by "process" channels (normalized, see
+    /// <see cref="AudioStateHelper.MappedProcessNames"/>). Everything else is what the
+    /// "others" methods below act on. Pushed by the orchestrator on every config change.
+    /// </summary>
+    void SetMappedProcesses(IReadOnlySet<string> processNames);
+
+    float GetOthersVolume();
+    void SetOthersVolume(float volume);
+    void ToggleOthersMute();
+
     /// <summary>Names of processes that currently own an audio session/stream.</summary>
     List<string> GetRunningAudioProcesses();
 

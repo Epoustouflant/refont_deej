@@ -7,24 +7,48 @@ public class DeejConfig
     public int BaudRate { get; set; } = 9600;
     public OsdConfig Osd { get; set; } = new();
     public List<Channel> Channels { get; set; } = new();
+
+    /// <summary>Deep copy so a caller can hand out a config without the risk of it being
+    /// mutated behind <see cref="Services.ConfigService"/>'s back (see ConfigService.UpdateConfig).</summary>
+    public DeejConfig Clone() => new()
+    {
+        ComPort = ComPort,
+        BaudRate = BaudRate,
+        Osd = Osd.Clone(),
+        Channels = Channels.Select(c => c.Clone()).ToList(),
+    };
 }
 
 public class OsdConfig
 {
     public bool Enabled { get; set; } = true;
     public int TimeoutMs { get; set; } = 1000;
+
+    public OsdConfig Clone() => new() { Enabled = Enabled, TimeoutMs = TimeoutMs };
 }
 
 public class Channel
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
-    public string TargetType { get; set; } = "process"; // "process" or "master"
-    public string Target { get; set; } = ""; // process name or empty for master
+    public string TargetType { get; set; } = "process"; // "process", "master" or "others"
+    public string Target { get; set; } = ""; // process name, empty for master/others
     public string Input { get; set; } = "encoder"; // "encoder" or "pot"
     public bool Invert { get; set; } = false; // invert input direction (useful for potentiometers)
     public int Step { get; set; } = 2; // for encoders
     public string LedMode { get; set; } = "session"; // "session" or "process"
+
+    public Channel Clone() => new()
+    {
+        Id = Id,
+        Name = Name,
+        TargetType = TargetType,
+        Target = Target,
+        Input = Input,
+        Invert = Invert,
+        Step = Step,
+        LedMode = LedMode,
+    };
 }
 
 public enum LedState
@@ -34,14 +58,38 @@ public enum LedState
     Red = 2
 }
 
-public enum InputType
+/// <summary>Allowed values for <see cref="Channel.Input"/>, centralized so validation and
+/// the UI agree on what's legal instead of every call site re-typing string literals.</summary>
+public static class ChannelInput
 {
-    Potentiometer,
-    Encoder
+    public const string Pot = "pot";
+    public const string Encoder = "encoder";
+
+    public static readonly IReadOnlyList<string> All = new[] { Pot, Encoder };
+    public static bool IsValid(string? value) => All.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
 }
 
-public enum TargetType
+/// <summary>Allowed values for <see cref="Channel.TargetType"/>.</summary>
+public static class ChannelTargetType
 {
-    Process,
-    Master
+    public const string Master = "master";
+    public const string Process = "process";
+    /// <summary>Every app that no <see cref="Process"/> channel targets (deej's "deej.unmapped").</summary>
+    public const string Others = "others";
+
+    /// <summary>What the UI/OSD shows as the target of an <see cref="Others"/> channel.</summary>
+    public const string OthersDisplayName = "Other apps";
+
+    public static readonly IReadOnlyList<string> All = new[] { Master, Process, Others };
+    public static bool IsValid(string? value) => All.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>Allowed values for <see cref="Channel.LedMode"/>.</summary>
+public static class ChannelLedMode
+{
+    public const string Session = "session";
+    public const string Process = "process";
+
+    public static readonly IReadOnlyList<string> All = new[] { Session, Process };
+    public static bool IsValid(string? value) => All.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
 }

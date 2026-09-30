@@ -69,7 +69,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set => SetProperty(ref _selectedPort, value);
     }
 
-    private int _selectedBaud = 9600;
+    private int _selectedBaud = 115200;
     public int SelectedBaud
     {
         get => _selectedBaud;
@@ -232,10 +232,16 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private void SaveConnectionSettings()
     {
-        var config = _orchestrator.GetConfigService().Config;
-        config.ComPort  = SelectedPort;
-        config.BaudRate = SelectedBaud;
-        _ = _orchestrator.GetConfigService().SaveConfigAsync();
+        try
+        {
+            var svc = _orchestrator.GetConfigService();
+            var next = svc.Config.Clone();
+            next.ComPort  = SelectedPort;
+            next.BaudRate = SelectedBaud;
+            svc.UpdateConfig(next);
+            _ = svc.SaveConfigAsync();
+        }
+        catch (Exception ex) { StatusMessage = $"Save error: {ex.Message}"; }
     }
 
     // ── Channels ───────────────────────────────────────────────
@@ -252,7 +258,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private void AddChannel()
     {
         var nextSlot = ConfigChannels.Count > 0 ? ConfigChannels.Max(c => c.Slot) + 1 : 0;
-        ChannelDraft = new ChannelEditViewModel { Slot = nextSlot, Name = "", Input = "pot", TargetType = "process", Target = "" };
+        ChannelDraft = new ChannelEditViewModel
+        {
+            Slot = nextSlot, Name = "", Input = ChannelInput.Pot, TargetType = ChannelTargetType.Process, Target = ""
+        };
         IsNewChannel = true;
         RefreshProcesses();
     }
@@ -269,7 +278,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (ch == null) return;
         ConfigChannels.Remove(ch);
-        if (!IsNewChannel && ChannelDraft?.Slot == ch.Slot)
+        if (!IsNewChannel && ChannelDraft?.EditorId == ch.EditorId)
             ChannelDraft = null;
         PersistChannels();
     }
@@ -277,13 +286,27 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private void SaveDraft()
     {
         if (ChannelDraft == null) return;
+
+        // A row is a collision if some *other* channel already owns this slot number
+        // ("other" = not the row we're currently editing, identified by EditorId).
+        var collision = ConfigChannels.Any(c => c.EditorId != ChannelDraft.EditorId && c.Slot == ChannelDraft.Slot);
+        if (collision)
+        {
+            StatusMessage = $"Slot {ChannelDraft.Slot} is already used by another channel.";
+            return;
+        }
+
         if (IsNewChannel)
         {
             ConfigChannels.Add(ChannelDraft);
         }
         else
         {
-            var existing = ConfigChannels.FirstOrDefault(c => c.Slot == ChannelDraft.Slot);
+            // Match by EditorId, not by Slot — Slot is user-editable (renaming a channel's
+            // slot must not lose the edit) and, worse, two freshly-added channels both default
+            // to the same value until saved, so matching on anything but a real per-row
+            // identity can silently overwrite the wrong row (see EditorId's doc comment).
+            var existing = ConfigChannels.FirstOrDefault(c => c.EditorId == ChannelDraft.EditorId);
             if (existing != null)
                 ConfigChannels[ConfigChannels.IndexOf(existing)] = ChannelDraft;
         }
@@ -298,9 +321,12 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var svc = _orchestrator.GetConfigService();
-            var config = svc.Config;
-            config.Channels = ConfigChannels.Select(c => c.ToChannel()).ToList();
-            svc.UpdateConfig(config);
+            // Build a fresh config instead of mutating svc.Config in place: UpdateConfig
+            // validates a clone before it becomes the active config, but that safety net only
+            // works if callers hand it an object they haven't already mutated.
+            var next = svc.Config.Clone();
+            next.Channels = ConfigChannels.Select(c => c.ToChannel()).ToList();
+            svc.UpdateConfig(next);
             await svc.SaveConfigAsync();
         }
         catch (Exception ex) { StatusMessage = $"Save error: {ex.Message}"; }
@@ -451,31 +477,57 @@ public class ChannelStateViewModel : INotifyPropertyChanged
 public class ChannelEditViewModel : INotifyPropertyChanged
 {
     private int    _slot;
-    private string _name = "", _input = "pot", _targetType = "process", _target = "";
+    private string _name = "", _input = ChannelInput.Pot, _targetType = ChannelTargetType.Process, _target = "";
+    private bool   _invert;
+    private int    _step = 2;
+    private string _ledMode = ChannelLedMode.Session;
+
+    /// <summary>
+    /// Synthetic per-row identity, generated once and preserved by <see cref="Clone"/> — used
+    /// by Save/Edit/Delete to find "this exact row" instead of matching on <see cref="Slot"/>.
+    /// Slot alone doesn't work: it's user-editable (renaming a channel's slot must not drop the
+    /// edit), and — the actual bug this replaced — every brand-new row defaults to the same
+    /// value (0) until the user picks one, so two freshly-added channels used to be
+    /// indistinguishable: saving an edit to either of them could silently overwrite the other.
+    /// </summary>
+    public Guid EditorId { get; private init; } = Guid.NewGuid();
 
     public int    Slot       { get => _slot;       set => SetProperty(ref _slot, value); }
     public string Name       { get => _name;       set => SetProperty(ref _name, value); }
-    public string Input      { get => _input;      set => SetProperty(ref _input, value); }
-    public string TargetType { get => _targetType; set { SetProperty(ref _targetType, value); OnPropertyChanged(nameof(IsMaster)); OnPropertyChanged(nameof(IsProcess)); } }
+    public string Input      { get => _input;      set { SetProperty(ref _input, value); OnPropertyChanged(nameof(IsEncoder)); OnPropertyChanged(nameof(IsPot)); } }
+    public string TargetType { get => _targetType; set { SetProperty(ref _targetType, value); OnPropertyChanged(nameof(IsMaster)); OnPropertyChanged(nameof(IsProcess)); OnPropertyChanged(nameof(IsOthers)); } }
     public string Target     { get => _target;     set => SetProperty(ref _target, value); }
+    public bool   Invert     { get => _invert;     set => SetProperty(ref _invert, value); }
+    public int    Step       { get => _step;       set => SetProperty(ref _step, value); }
+    public string LedMode    { get => _ledMode;    set => SetProperty(ref _ledMode, value); }
 
-    public bool IsMaster  => TargetType == "master";
-    public bool IsProcess => TargetType == "process";
+    public bool IsMaster  => TargetType == ChannelTargetType.Master;
+    public bool IsProcess => TargetType == ChannelTargetType.Process;
+    public bool IsOthers  => TargetType == ChannelTargetType.Others;
+    public bool IsEncoder => Input == ChannelInput.Encoder;
+    public bool IsPot     => Input == ChannelInput.Pot;
 
     public ChannelEditViewModel() { }
 
     public ChannelEditViewModel(Channel ch)
     {
-        Slot       = ch.Id;
-        Name       = ch.Name;
-        Input      = ch.Input;
-        TargetType = ch.TargetType;
-        Target     = ch.Target;
+        // EditorId keeps its field-initializer value (a fresh Guid) — this instance represents
+        // "this row, right now", which is exactly what we want whether it came from disk or not.
+        Slot         = ch.Id;
+        Name         = ch.Name;
+        Input        = ch.Input;
+        TargetType   = ch.TargetType;
+        Target       = ch.Target;
+        Invert       = ch.Invert;
+        Step         = ch.Step;
+        LedMode      = ch.LedMode;
     }
 
     public ChannelEditViewModel Clone() => new()
     {
-        Slot = Slot, Name = Name, Input = Input, TargetType = TargetType, Target = Target
+        EditorId = EditorId, // same logical row being edited, not a new one
+        Slot = Slot, Name = Name, Input = Input, TargetType = TargetType, Target = Target,
+        Invert = Invert, Step = Step, LedMode = LedMode,
     };
 
     public Channel ToChannel() => new()
@@ -484,10 +536,10 @@ public class ChannelEditViewModel : INotifyPropertyChanged
         Name       = Name,
         Input      = Input,
         TargetType = TargetType,
-        Target     = IsMaster ? "" : Target,
-        Invert     = false,
-        Step       = 2,
-        LedMode    = "session"
+        Target     = IsProcess ? Target : "",
+        Invert     = Invert,
+        Step       = Step,
+        LedMode    = LedMode,
     };
 
     #region INotifyPropertyChanged

@@ -40,6 +40,9 @@
                                             <TextBlock Text="master output" Classes="mono" FontSize="10"
                                                        Foreground="{StaticResource TextGhostBrush}"
                                                        IsVisible="{Binding IsMaster}"/>
+                                            <TextBlock Text="other apps" Classes="mono" FontSize="10"
+                                                       Foreground="{StaticResource TextGhostBrush}"
+                                                       IsVisible="{Binding IsOthers}"/>
                                             <TextBlock Text="{Binding Target}" Classes="mono" FontSize="10"
                                                        Foreground="{StaticResource TextGhostBrush}"
                                                        TextTrimming="CharacterEllipsis"
@@ -114,6 +117,27 @@
                         <TextBlock Text="Slot index" Classes="fieldLabel"/>
                         <TextBox Text="{Binding Slot}" Classes="mono" Margin="0,0,0,14"/>
 
+                        <!-- Encoder step (only meaningful for encoder input) -->
+                        <StackPanel IsVisible="{Binding IsEncoder}" Margin="0,0,0,14">
+                            <TextBlock Text="Step per tick (%)" Classes="fieldLabel"/>
+                            <TextBox Text="{Binding Step}" Classes="mono"/>
+                        </StackPanel>
+
+                        <!-- Pot invert (only meaningful for pot input) -->
+                        <StackPanel IsVisible="{Binding IsPot}" Margin="0,0,0,14">
+                            <CheckBox Theme="{StaticResource MiniCheck}" Content="Invert sweep direction"
+                                      IsChecked="{Binding Invert}"/>
+                        </StackPanel>
+
+                        <!-- LED mode -->
+                        <TextBlock Text="LED lights up when" Classes="fieldLabel"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <RadioButton GroupName="LedMode" Content="Session active" Theme="{StaticResource SegRadio}"
+                                         IsChecked="{Binding LedMode, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=session}"/>
+                            <RadioButton GroupName="LedMode" Content="Process running" Theme="{StaticResource SegRadio}" Margin="4,0,0,0"
+                                         IsChecked="{Binding LedMode, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=process}"/>
+                        </StackPanel>
+
                         <!-- Target type -->
                         <TextBlock Text="Controls" Classes="fieldLabel"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
@@ -121,6 +145,8 @@
                                          IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=master}"/>
                             <RadioButton GroupName="TargetType" Content="Specific app" Theme="{StaticResource SegRadio}" Margin="4,0,0,0"
                                          IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=process}"/>
+                            <RadioButton GroupName="TargetType" Content="All other apps" Theme="{StaticResource SegRadio}" Margin="4,0,0,0"
+                                         IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=others}"/>
                         </StackPanel>
 
                         <!-- Process selector -->
@@ -156,6 +182,13 @@
                         <Border IsVisible="{Binding IsMaster}" Padding="10,8" CornerRadius="5" Margin="0,0,0,14"
                                 Background="#0D1C0D" BorderBrush="#1A3A1A" BorderThickness="1">
                             <TextBlock Text="Controls the system master volume device."
+                                       FontSize="12" Foreground="#4A9E4A" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <!-- Others note -->
+                        <Border IsVisible="{Binding IsOthers}" Padding="10,8" CornerRadius="5" Margin="0,0,0,14"
+                                Background="#0D1C0D" BorderBrush="#1A3A1A" BorderThickness="1">
+                            <TextBlock Text="Controls every app that is not assigned to a &quot;Specific app&quot; channel."
                                        FontSize="12" Foreground="#4A9E4A" TextWrapping="Wrap"/>
                         </Border>
 

@@ -13,12 +13,28 @@ namespace DeejControl.Services;
 ///   master  → the default sink (system output)
 ///   process → all "sink-inputs" (per-application streams) whose owning process
 ///             matches the configured target by binary name, app name, or PID.
+///   others  → every sink-input that no process channel's target matches.
+///
+/// `pactl list sink-inputs` is spawned as a subprocess, so calling it per channel per LED tick
+/// (10 Hz) would mean several subprocess spawns a second regardless of whether anything
+/// changed. Reads share one cached parse for <see cref="InputsCacheTtl"/>; writes always
+/// re-fetch fresh (so they act on current indices) and invalidate the cache immediately after,
+/// so the very next read reflects the change instead of a stale pre-write snapshot.
 /// </summary>
 public class PulseAudioService : IAudioService
 {
-    private bool _available;
-
+    private static readonly TimeSpan InputsCacheTtl = TimeSpan.FromMilliseconds(300);
     private static readonly Regex PercentRegex = new(@"(\d+)%", RegexOptions.Compiled);
+
+    private readonly object _cacheLock = new();
+    private List<SinkInput>? _cachedInputs;
+    private DateTime _cachedAt = DateTime.MinValue;
+
+    private bool _available;
+    private bool _initialized;
+
+    // Swapped as a whole on config change, never mutated → safe to read without a lock.
+    private volatile IReadOnlySet<string> _mappedProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     public void Initialize()
     {
@@ -26,6 +42,7 @@ public class PulseAudioService : IAudioService
         // audio control just won't work until the user installs pulseaudio-utils.
         var info = Run("info");
         _available = info.ok && !string.IsNullOrWhiteSpace(info.stdout);
+        _initialized = true;
         if (!_available)
         {
             Console.WriteLine(
@@ -64,46 +81,79 @@ public class PulseAudioService : IAudioService
 
     // ── Per-process (sink-inputs) ─────────────────────────────────────────
     public float GetProcessVolume(string processName)
-    {
-        var inputs = MatchingInputs(processName);
-        if (inputs.Count == 0) return 0f;
-        // Mirror Windows: report the highest stream volume for the process.
-        return Math.Clamp(inputs.Max(i => i.VolumePercent) / 100f, 0f, 1f);
-    }
+        => MaxVolume(MatchingInputs(processName, freshRequired: false));
 
     public void SetProcessVolume(string processName, float volume)
-    {
-        var pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
-        foreach (var input in MatchingInputs(processName))
-            Run($"set-sink-input-volume {input.Index} {pct.ToString(CultureInfo.InvariantCulture)}%");
-    }
+        => SetVolume(MatchingInputs(processName, freshRequired: true), volume);
 
     public bool GetProcessMute(string processName)
-    {
-        var inputs = MatchingInputs(processName);
-        return inputs.Count > 0 && inputs.All(i => i.Muted);
-    }
+        => AllMuted(MatchingInputs(processName, freshRequired: false));
 
     public void SetProcessMute(string processName, bool mute)
-    {
-        foreach (var input in MatchingInputs(processName))
-            Run($"set-sink-input-mute {input.Index} {(mute ? 1 : 0)}");
-    }
+        => SetMute(MatchingInputs(processName, freshRequired: true), mute);
 
     public void ToggleProcessMute(string processName)
         => SetProcessMute(processName, !GetProcessMute(processName));
 
+    // ── "Others" (every sink-input no process channel claims) ────────────
+    public void SetMappedProcesses(IReadOnlySet<string> processNames)
+        => _mappedProcesses = processNames;
+
+    public float GetOthersVolume()
+        => MaxVolume(UnmappedInputs(freshRequired: false));
+
+    public void SetOthersVolume(float volume)
+        => SetVolume(UnmappedInputs(freshRequired: true), volume);
+
+    public void ToggleOthersMute()
+        => SetMute(UnmappedInputs(freshRequired: true), !AllMuted(UnmappedInputs(freshRequired: false)));
+
+    // ── Sink-input list helpers ───────────────────────────────────────────
+    // Mirror Windows: report the highest stream volume of the group.
+    private static float MaxVolume(List<SinkInput> inputs)
+        => inputs.Count == 0 ? 0f : Math.Clamp(inputs.Max(i => i.VolumePercent) / 100f, 0f, 1f);
+
+    private static bool AllMuted(List<SinkInput> inputs)
+        => inputs.Count > 0 && inputs.All(i => i.Muted);
+
+    private void SetVolume(List<SinkInput> inputs, float volume)
+    {
+        var pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
+        try
+        {
+            foreach (var input in inputs)
+                Run($"set-sink-input-volume {input.Index} {pct.ToString(CultureInfo.InvariantCulture)}%");
+        }
+        finally
+        {
+            InvalidateInputsCache();
+        }
+    }
+
+    private void SetMute(List<SinkInput> inputs, bool mute)
+    {
+        try
+        {
+            foreach (var input in inputs)
+                Run($"set-sink-input-mute {input.Index} {(mute ? 1 : 0)}");
+        }
+        finally
+        {
+            InvalidateInputsCache();
+        }
+    }
+
     public List<string> GetRunningAudioProcesses()
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var input in ParseSinkInputs())
+        foreach (var input in ParseSinkInputsCached())
         {
             var name = !string.IsNullOrWhiteSpace(input.Binary) ? input.Binary
                      : !string.IsNullOrWhiteSpace(input.AppName) ? input.AppName
                      : null;
             if (name != null) names.Add(name);
         }
-        return names.OrderBy(n => n).ToList();
+        return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public ChannelState GetChannelState(Channel channel)
@@ -112,11 +162,11 @@ public class PulseAudioService : IAudioService
         {
             ChannelId = channel.Id,
             Name = channel.Name,
-            Target = channel.Target,
+            Target = AudioStateHelper.DisplayTarget(channel),
             Input = channel.Input
         };
 
-        if (channel.TargetType == "master")
+        if (channel.TargetType == ChannelTargetType.Master)
         {
             state.Volume = GetMasterVolume() * 100f;
             state.IsMuted = GetMasterMute();
@@ -124,14 +174,19 @@ public class PulseAudioService : IAudioService
         }
         else
         {
-            var inputs = MatchingInputs(channel.Target);
+            var isOthers = channel.TargetType == ChannelTargetType.Others;
+            var inputs = isOthers
+                ? UnmappedInputs(freshRequired: false)
+                : MatchingInputs(channel.Target, freshRequired: false);
 
-            state.Volume = inputs.Count == 0 ? 0f : inputs.Max(i => i.VolumePercent);
-            state.IsMuted = inputs.Count > 0 && inputs.All(i => i.Muted);
+            state.Volume = MaxVolume(inputs) * 100f;
+            state.IsMuted = AllMuted(inputs);
 
-            state.IsActive = channel.LedMode == "session"
+            // "Process running" has no single process to look for on an "others" channel:
+            // there, having any unmapped stream at all counts as running.
+            state.IsActive = channel.LedMode == ChannelLedMode.Session
                 ? inputs.Any(i => !i.Corked)   // a non-corked stream ≈ actively playing
-                : ProcessIsRunning(channel.Target);
+                : isOthers ? inputs.Count > 0 : ProcessIsRunning(channel.Target);
         }
 
         state.Volume = AudioStateHelper.SnapVolumeForDisplay(state.Volume);
@@ -142,15 +197,21 @@ public class PulseAudioService : IAudioService
     public void Dispose() { /* nothing to release — pactl is stateless */ }
 
     // ── Matching ──────────────────────────────────────────────────────────
-    private List<SinkInput> MatchingInputs(string target)
+    private List<SinkInput> MatchingInputs(string target, bool freshRequired)
     {
         var normalized = AudioStateHelper.NormalizeProcessName(target);
         if (string.IsNullOrWhiteSpace(normalized))
             return new List<SinkInput>();
 
-        return ParseSinkInputs()
-            .Where(i => Matches(i, normalized))
-            .ToList();
+        var inputs = freshRequired ? ParseSinkInputs() : ParseSinkInputsCached();
+        return inputs.Where(i => Matches(i, normalized)).ToList();
+    }
+
+    private List<SinkInput> UnmappedInputs(bool freshRequired)
+    {
+        var mapped = _mappedProcesses;
+        var inputs = freshRequired ? ParseSinkInputs() : ParseSinkInputsCached();
+        return inputs.Where(i => !mapped.Any(m => Matches(i, m))).ToList();
     }
 
     private static bool Matches(SinkInput input, string normalizedTarget)
@@ -201,6 +262,27 @@ public class PulseAudioService : IAudioService
     private static string StripPath(string binary)
     {
         try { return Path.GetFileName(binary); } catch { return binary; }
+    }
+
+    // ── Sink-input cache (shared across channels within a poll tick) ──────
+    private List<SinkInput> ParseSinkInputsCached()
+    {
+        lock (_cacheLock)
+        {
+            var now = DateTime.UtcNow;
+            if (_cachedInputs != null && now - _cachedAt < InputsCacheTtl)
+                return _cachedInputs;
+
+            var fresh = ParseSinkInputs();
+            _cachedInputs = fresh;
+            _cachedAt = now;
+            return fresh;
+        }
+    }
+
+    private void InvalidateInputsCache()
+    {
+        lock (_cacheLock) _cachedAt = DateTime.MinValue;
     }
 
     // ── pactl parsing ─────────────────────────────────────────────────────
@@ -301,6 +383,10 @@ public class PulseAudioService : IAudioService
     // ── Process runner ────────────────────────────────────────────────────
     private (bool ok, string stdout) Run(string arguments)
     {
+        // Once we know pactl isn't there, stop trying to spawn it on every poll tick —
+        // Process.Start still fails fast, but at 10 Hz that's still 10 failed spawns/sec.
+        if (_initialized && !_available) return (false, "");
+
         try
         {
             var psi = new ProcessStartInfo

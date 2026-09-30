@@ -34,7 +34,12 @@ public partial class OsdWindow : Window
 
     public void ShowOsd()
     {
-        if (!IsVisible) Show();
+        // Only act on the hidden -> shown transition. Repositioning and re-asserting Topmost on
+        // every volume event meant a SetWindowPos per frame while a pot was being swept, which
+        // shows up as flicker; the content itself is refreshed by UpdateDisplay, not by this.
+        if (IsVisible) return;
+
+        Show();
         Reposition();
         Topmost = true;
     }

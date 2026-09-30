@@ -4,13 +4,27 @@ using DeejControl.Models;
 
 namespace DeejControl.Services;
 
+/// <summary>
+/// Owns the serial link to the Arduino. Runs a single background loop that opens the port,
+/// pumps incoming lines, and — if the link drops (device unplugged, cable hiccup, port busy) —
+/// keeps retrying on its own every <see cref="ReconnectDelayMs"/> until <see cref="StopAsync"/>
+/// is called. Callers only ever see connect/disconnect through <see cref="ConnectionChanged"/>;
+/// they don't need to poll or manually retry.
+/// </summary>
 public class SerialService : IDisposable
 {
+    public const int ReconnectDelayMs = 3000;
+    private const int PostOpenSettleMs = 2000; // let the board settle if it still auto-resets on open
+    private const int PollIdleDelayMs = 15;
+
     private SerialPort? _serialPort;
-    private bool _isRunning;
-    private CancellationTokenSource? _cancellationTokenSource;
+    private CancellationTokenSource? _cts;
+    private Task? _runTask;
+    private volatile bool _autoReconnect;
+    private string _portName = "";
+    private int _baudRate;
     private readonly StringBuilder _receiveBuffer = new();
-    private Task? _readingTask;
+    private readonly object _writeLock = new();
 
     public event Action<PotentiometerEvent>? PotentiometerChanged;
     public event Action<EncoderEvent>? EncoderChanged;
@@ -20,74 +34,171 @@ public class SerialService : IDisposable
     public event Action<string>? RawLineSent;
     public event Action<string>? RawDataReceived;
 
+    /// <summary>Human-readable connection status, for the app's status bar (distinct from the
+    /// raw serial traffic reported through <see cref="RawLineSent"/>/<see cref="RawLineReceived"/>).</summary>
+    public event Action<string>? StatusChanged;
+
     public bool IsConnected => _serialPort?.IsOpen == true;
 
+    /// <summary>
+    /// (Re)starts the connection loop for the given port/baud. Returns once the loop has been
+    /// launched — it does not wait for the port to actually open, since opening may need to
+    /// retry indefinitely (e.g. the device isn't plugged in yet). Connect/disconnect are
+    /// reported through <see cref="ConnectionChanged"/> as they happen.
+    /// </summary>
     public async Task StartAsync(string portName, int baudRate)
+    {
+        // Tear down any previous loop first so we never have two loops racing on _serialPort.
+        await StopAsync().ConfigureAwait(false);
+
+        _portName = portName;
+        _baudRate = baudRate;
+        _autoReconnect = true;
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        _runTask = Task.Run(() => RunLoopAsync(portName, baudRate, ct), CancellationToken.None);
+    }
+
+    /// <summary>Stops the connection loop and closes the port. Does not attempt to reconnect
+    /// again until <see cref="StartAsync"/> is called.</summary>
+    public async Task StopAsync()
+    {
+        _autoReconnect = false;
+        _cts?.Cancel();
+
+        if (_runTask != null)
+        {
+            try { await _runTask.ConfigureAwait(false); }
+            catch { /* the run loop reports failures via events; never let Stop throw */ }
+            _runTask = null;
+        }
+
+        _cts?.Dispose();
+        _cts = null;
+    }
+
+    private async Task RunLoopAsync(string portName, int baudRate, CancellationToken ct)
     {
         try
         {
-            if (_isRunning)
-                await StopAsync();
+            while (_autoReconnect && !ct.IsCancellationRequested)
+            {
+                if (!await TryOpenAsync(portName, baudRate, ct).ConfigureAwait(false))
+                {
+                    if (!await DelayOrStop(ReconnectDelayMs, ct).ConfigureAwait(false)) break;
+                    continue;
+                }
 
-            _serialPort = new SerialPort(portName, baudRate)
+                // Pump until the link breaks or we're asked to stop; either way we fall back
+                // to the top of the loop, which will try to reopen the port.
+                await PumpAsync(ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ClosePort(reportDisconnect: true);
+        }
+    }
+
+    /// <summary>Delays, returning false if cancellation fired during the wait (caller should stop).</summary>
+    private static async Task<bool> DelayOrStop(int ms, CancellationToken ct)
+    {
+        try { await Task.Delay(ms, ct).ConfigureAwait(false); return true; }
+        catch (OperationCanceledException) { return false; }
+    }
+
+    private async Task<bool> TryOpenAsync(string portName, int baudRate, CancellationToken ct)
+    {
+        try
+        {
+            var port = new SerialPort(portName, baudRate)
             {
                 NewLine = "\n",
                 ReadTimeout = 100,
                 Handshake = Handshake.None,
-                DtrEnable = false,
+                DtrEnable = false, // DTR/RTS reboot the Arduino on open — never enable these.
                 RtsEnable = false
             };
 
             var openConfigLog =
-                $"SYS OPEN cfg port={portName} baud={baudRate} handshake={_serialPort.Handshake} dtr={_serialPort.DtrEnable} rts={_serialPort.RtsEnable}";
+                $"SYS OPEN cfg port={portName} baud={baudRate} handshake={port.Handshake} dtr={port.DtrEnable} rts={port.RtsEnable}";
             RawLineSent?.Invoke(openConfigLog);
-            Console.WriteLine($"[SerialService] {openConfigLog}");
 
-            _serialPort.Open();
+            port.Open();
+            _serialPort = port;
             RawLineSent?.Invoke("SYS OPEN success");
-            Console.WriteLine("[SerialService] SYS OPEN success");
 
-            // Keep delay so the board can settle if it still auto-resets on open.
-            await Task.Delay(2000);
-
-            _isRunning = true;
-            _cancellationTokenSource = new CancellationTokenSource();
-            _readingTask = Task.Run(() => ReadSerialDataAsync(_cancellationTokenSource.Token));
+            if (!await DelayOrStop(PostOpenSettleMs, ct).ConfigureAwait(false))
+                return false;
 
             ConnectionChanged?.Invoke(true);
+            StatusChanged?.Invoke($"Connected to {portName}");
+            return true;
         }
         catch (Exception ex)
         {
             RawLineSent?.Invoke($"SYS OPEN error: {ex.Message}");
-            Console.WriteLine($"Error starting serial communication: {ex.Message}");
-            ConnectionChanged?.Invoke(false);
-            throw;
+            StatusChanged?.Invoke($"Waiting for {portName} ({ex.Message}) — retrying...");
+            _serialPort?.Dispose();
+            _serialPort = null;
+            return false;
         }
     }
 
-    public async Task StopAsync()
+    private async Task PumpAsync(CancellationToken ct)
     {
-        _isRunning = false;
-        RawLineSent?.Invoke("SYS CLOSE requested");
-
-        _cancellationTokenSource?.Cancel();
-        if (_readingTask != null)
+        while (_autoReconnect && !ct.IsCancellationRequested)
         {
-            try { await _readingTask; }
-            catch { /* ignore cancellation */ }
-            _readingTask = null;
-        }
+            var port = _serialPort;
+            if (port == null || !port.IsOpen)
+                return; // fell out from under us; let the outer loop reopen it
 
-        if (_serialPort?.IsOpen == true)
-        {
-            _serialPort.Close();
-            RawLineSent?.Invoke("SYS CLOSE success");
-        }
+            try
+            {
+                var chunk = port.ReadExisting();
+                if (!string.IsNullOrEmpty(chunk))
+                {
+                    RawDataReceived?.Invoke(chunk);
+                    AppendAndProcess(chunk);
+                    continue; // check for more immediately, don't wait
+                }
+            }
+            catch (TimeoutException)
+            {
+                // Normal — ReadExisting doesn't block, but keep the same tolerant handling.
+            }
+            catch (Exception ex)
+            {
+                RawLineSent?.Invoke($"SYS READ error: {ex.Message}");
+                StatusChanged?.Invoke("Connection lost — retrying...");
+                ClosePort(reportDisconnect: true);
+                return;
+            }
 
-        _serialPort?.Dispose();
+            if (!await DelayOrStop(PollIdleDelayMs, ct).ConfigureAwait(false))
+                return;
+        }
+    }
+
+    private void ClosePort(bool reportDisconnect)
+    {
+        var port = _serialPort;
         _serialPort = null;
+        if (port == null) return;
 
-        ConnectionChanged?.Invoke(false);
+        var wasOpen = port.IsOpen;
+        try { if (wasOpen) port.Close(); } catch { /* already gone */ }
+        port.Dispose();
+
+        if (wasOpen)
+        {
+            RawLineSent?.Invoke("SYS CLOSE success");
+            if (reportDisconnect)
+            {
+                ConnectionChanged?.Invoke(false);
+                StatusChanged?.Invoke("Disconnected");
+            }
+        }
     }
 
     public void SendLine(string line)
@@ -95,7 +206,7 @@ public class SerialService : IDisposable
         if (!IsConnected) return;
         try
         {
-            _serialPort?.WriteLine(line);
+            lock (_writeLock) _serialPort?.WriteLine(line);
             RawLineSent?.Invoke(line);
         }
         catch (Exception ex)
@@ -111,44 +222,12 @@ public class SerialService : IDisposable
         try
         {
             var message = $"L;{channelId};{(int)state}";
-            _serialPort?.WriteLine(message);
+            lock (_writeLock) _serialPort?.WriteLine(message);
             RawLineSent?.Invoke(message);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error sending LED state: {ex.Message}");
-        }
-    }
-
-    private async Task ReadSerialDataAsync(CancellationToken cancellationToken)
-    {
-        while (_isRunning && !cancellationToken.IsCancellationRequested)
-        {
-            try
-            {
-                if (_serialPort?.IsOpen == true)
-                {
-                    var chunk = _serialPort.ReadExisting();
-                    if (!string.IsNullOrEmpty(chunk))
-                    {
-                        RawDataReceived?.Invoke(chunk);
-                        AppendAndProcess(chunk);
-                    }
-                    else
-                    {
-                        await Task.Delay(5, cancellationToken);
-                    }
-                }
-            }
-            catch (TimeoutException)
-            {
-                // Normal timeout, continue reading
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error reading serial data: {ex.Message}");
-                await Task.Delay(100, cancellationToken);
-            }
         }
     }
 
@@ -221,7 +300,10 @@ public class SerialService : IDisposable
 
     public void Dispose()
     {
-        StopAsync().Wait();
-        _cancellationTokenSource?.Dispose();
+        // No captured UI SynchronizationContext survives past here because every await in the
+        // run loop uses ConfigureAwait(false), so blocking on StopAsync from the UI thread
+        // (as App.ExitApp / DeejOrchestrator.Dispose do) can't deadlock waiting on itself.
+        StopAsync().ConfigureAwait(false).GetAwaiter().GetResult();
+        _cts?.Dispose();
     }
 }
