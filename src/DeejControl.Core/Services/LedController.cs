@@ -53,17 +53,20 @@ public class LedController : IDisposable
         if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
         try
         {
-            Channel[] snapshot;
-            lock (_lock) snapshot = _channels.ToArray();
-
-            foreach (var channel in snapshot)
+            // _channels and _lastLedStates are read and written together under the same lock
+            // as UpdateChannels — otherwise a config reload racing with a tick can corrupt the
+            // dictionary (concurrent Dictionary access is not just "stale data", it can throw).
+            lock (_lock)
             {
-                var state = _audioService.GetChannelState(channel);
-
-                if (!_lastLedStates.TryGetValue(channel.Id, out var last) || last != state.LedState)
+                foreach (var channel in _channels)
                 {
-                    _serialService.SendLedState(channel.Id, state.LedState);
-                    _lastLedStates[channel.Id] = state.LedState;
+                    var state = _audioService.GetChannelState(channel);
+
+                    if (!_lastLedStates.TryGetValue(channel.Id, out var last) || last != state.LedState)
+                    {
+                        _serialService.SendLedState(channel.Id, state.LedState);
+                        _lastLedStates[channel.Id] = state.LedState;
+                    }
                 }
             }
         }
