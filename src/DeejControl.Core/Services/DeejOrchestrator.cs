@@ -15,6 +15,12 @@ public class DeejOrchestrator : IDisposable
     private readonly Dictionary<int, CancellationTokenSource> _potFlushTokens = new();
     private readonly object _potFlushLock = new();
 
+    // Pot channels whose first reading since the last (re)connect hasn't arrived yet. That
+    // reading is the board's boot-time report of where the slider already sits: it's applied
+    // (so volumes match the hardware) but without an OSD popup, since nobody touched anything.
+    private readonly HashSet<int> _awaitingPotSync = new();
+    private readonly object _potSyncLock = new();
+
     public event Action<bool>? ConnectionStatusChanged;
     public event Action<string>? StatusMessageChanged;
     public event Action<string>? DebugLog;
@@ -105,11 +111,14 @@ public class DeejOrchestrator : IDisposable
             return;
         }
 
+        bool isSync;
+        lock (_potSyncLock) isSync = _awaitingPotSync.Remove(e.ChannelId);
+
         var now = DateTime.UtcNow;
         if (_potSmoother.OnReading(e.ChannelId, e.Value, now, out var rawToApply))
         {
             CancelPotFlush(e.ChannelId);
-            ApplyVolumeChange(channel, PotSmoother.ToVolumePercent(rawToApply, channel.Invert));
+            ApplyVolumeChange(channel, PotSmoother.ToVolumePercent(rawToApply, channel.Invert), showOsd: !isSync);
         }
         else
         {
@@ -250,7 +259,7 @@ public class DeejOrchestrator : IDisposable
         }
     }
 
-    private void ApplyVolumeChange(Channel channel, float volume)
+    private void ApplyVolumeChange(Channel channel, float volume, bool showOsd = true)
     {
         var clamped = Math.Clamp(volume, 0f, 1f);
         SetVolume(channel, clamped);
@@ -259,11 +268,24 @@ public class DeejOrchestrator : IDisposable
         DebugLog?.Invoke(
             $"STATE channel={channel.Id} target={channel.TargetType}:{channel.Target} " +
             $"volume={state.Volume:F1}% muted={state.IsMuted} active={state.IsActive}");
-        _osdService.ShowVolumeChange(state);
+        if (showOsd) _osdService.ShowVolumeChange(state);
     }
 
     private void OnConnectionChanged(bool isConnected)
     {
+        if (isConnected)
+        {
+            // The board (re)booted: it's about to report every pot's position, and its LEDs
+            // are blank. Forget what was last applied/sent so both get fully re-synced.
+            var ids = _configService.Config.Channels.Select(c => c.Id).ToList();
+            lock (_potSyncLock)
+            {
+                _awaitingPotSync.Clear();
+                _awaitingPotSync.UnionWith(ids);
+            }
+            foreach (var id in ids) _potSmoother.Forget(id);
+            _ledController.ResendAll();
+        }
         ConnectionStatusChanged?.Invoke(isConnected);
     }
 

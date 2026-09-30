@@ -63,7 +63,9 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.App/MainWindow.axaml` | Chrome custom (sans bordure OS), 4 onglets |
 | `src/DeejControl.App/Views/*.axaml` | MixerPage, ChannelsPage, ConnectionPage, MonitorPage, OsdWindow |
 | `src/DeejControl.App/ViewModels/MainViewModel.cs` | MVVM (commandes, états, timer UI 500 ms) |
-| `src/DeejControl.App/Services/AvaloniaOsdService.cs` | Implémentation OSD (overlay bas-droite) |
+| `src/DeejControl.App/Services/AvaloniaOsdService.cs` | Implémentation OSD (overlay bas-droite) ; ignore les appels avant `MarkUiReady()` |
+| `src/DeejControl.App/Services/SingleInstance.cs` | Instance unique par utilisateur (named pipe) ; un 2e lancement ré-affiche la fenêtre |
+| `scripts/install-linux.sh` | Build + installation utilisateur Linux (menu + autostart `--minimized`), `--uninstall` |
 | `src/DeejControl.App/Converters/Converters.cs` | Converters Avalonia (bool, string-eq, direction→brush…) |
 | `code_arduino/code_arduino.ino` | Firmware Arduino |
 | `scripts/publish-windows.ps1` / `publish-linux.ps1` | Publication self-contained par OS |
@@ -81,7 +83,7 @@ C;<channelId>              # click bouton
 ```
 L;<channelId>;<state>      # state: 0=Off, 1=Green, 2=Red
 ```
-Baudrate **115200 par défaut** (firmware `BAUD_RATE` et `ConfigService.CreateDefaultConfig().BaudRate` — les deux côtés doivent rester alignés), séparateur `\n`. **Pas de DTR/RTS** (sinon l'Arduino reboot).
+Baudrate **115200 par défaut** (firmware `BAUD_RATE` et `ConfigService.CreateDefaultConfig().BaudRate` — les deux côtés doivent rester alignés), séparateur `\n`. `DtrEnable`/`RtsEnable` restent à `false` (DTR = reset de l'Arduino), **sauf** l'impulsion DTR volontaire de 50 ms faite à chaque connexion sous Linux — voir « Connexion série ».
 
 > ⚠️ Pourquoi pas 9600 : `Serial.println` bloque le firmware une fois le buffer TX (64 o) plein.
 > Une trame `P;id;val` fait ~9 octets → ~9,4 ms à 9600 baud, contre ~0,8 ms à 115200. Avec
@@ -99,6 +101,22 @@ lance cette boucle automatiquement à la fin de `InitializeAsync()` avec le port
 config : l'app se (re)connecte donc toute seule au démarrage. Les boutons Connect/Disconnect de
 l'onglet Connection ne font que (re)démarrer/arrêter cette boucle avec un port choisi
 manuellement. Le statut affiché (barre de statut) vient de `SerialService.StatusChanged`.
+
+**Reset + resynchro à la connexion (Linux).** Le firmware n'envoie un pot que quand il bouge :
+sans reboot de la carte, l'app ignore la position des sliders jusqu'au premier mouvement. Sous
+Linux, `open()` lève DTR et `DtrEnable=false` le rabaisse aussitôt : avec un CH340 ce glitch ne
+resette la carte qu'**une fois sur deux** (mesuré). `SerialService` fait donc une impulsion DTR
+de 50 ms explicite → reset systématique → le firmware renvoie tous les pots au boot (~1,5 s après
+l'ouverture, temps du bootloader). Windows ne touche pas DTR à l'ouverture : pas d'impulsion là-bas.
+
+**Pas d'attente fixe après ouverture.** La lecture démarre tout de suite (le bruit du bootloader
+échoue simplement au parsing) ; le lien est déclaré prêt (`IsConnected`, `ConnectionChanged(true)`)
+à la **première trame valide**, ou au bout de 2 s (`PostOpenSettleMs`) à défaut. Tant qu'il n'est
+pas prêt, rien n'est écrit vers la carte (elle peut encore être dans son bootloader).
+`ConnectionChanged(true)` est levé *avant* de dispatcher cette première trame ; à ce signal
+`DeejOrchestrator` oublie l'état du `PotSmoother` (la rafale de boot est ré-appliquée même si
+proche de l'ancienne valeur), applique cette rafale **sans OSD** (sinon popup à chaque login), et
+demande à `LedController.ResendAll()` de renvoyer toutes les LEDs (la carte vient de rebooter).
 
 ## Configuration (`config.json`)
 
@@ -143,7 +161,29 @@ dotnet run --project src/DeejControl.App -f net10.0-windows   # lancer
 powershell scripts/publish-windows.ps1   # → dist/win-x64/DeejControl.exe (self-contained)
 ```
 
-### Linux (Ubuntu)
+### Linux — installation sur le poste de dev (autostart)
+```bash
+scripts/install-linux.sh               # publish R2R → ~/.local/opt/DeejControl + menu + autostart, puis lance
+scripts/install-linux.sh --uninstall
+```
+- L'autostart (`~/.config/autostart/deejcontrol.desktop`, lancé par GNOME via
+  `app-deejcontrol@autostart.service`) passe `--minimized` : l'app démarre **dans le tray, sans
+  créer la fenêtre** (elle n'est construite qu'à la première ouverture — `App.ShowWindow`).
+- **Instance unique** (`Services/SingleInstance.cs`, named pipe par utilisateur) : un 2e
+  lancement demande à la 1re d'afficher sa fenêtre puis quitte. C'est ce qui rend la fenêtre
+  récupérable même sans icône tray.
+- **Ordre de démarrage** : `Program.Main` appelle `App.StartCore()` (audio + config + boucle
+  série, sur un thread de fond) **avant** d'initialiser Avalonia, pour que le boot de l'Arduino
+  (~1,5 s) se fasse en parallèle du chargement de l'UI. Mesuré : port ouvert ~0,13 s après le
+  lancement, volumes synchronisés ~1,6 s. Conséquence à respecter : rien de ce que l'orchestrateur
+  déclenche ne doit toucher `Dispatcher.UIThread` avant l'init d'Avalonia (ça le lierait à un
+  dispatcher nul pour de bon) — `AvaloniaOsdService` ignore tout appel tant que `MarkUiReady()`
+  n'a pas été appelé.
+- `PublishReadyToRun` est activé dans `DeejControl.App.csproj` (moins de JIT au démarrage).
+- `DEEJ_DEBUG=1` : recopie le journal de l'onglet Monitor sur stdout (diagnostic sans fenêtre).
+- `dotnet build` de la solution fonctionne sous Linux grâce à `EnableWindowsTargeting`.
+
+### Linux (Ubuntu) — distribution
 Publié depuis Windows (cross-compile) ou Linux :
 ```powershell
 powershell scripts/publish-linux.ps1     # → dist/linux-x64/ (self-contained, ~99 Mo)
@@ -165,10 +205,13 @@ cd dist/linux-x64 && chmod +x run.sh && ./run.sh
    Règle non évidente : le bypass du filtre près des butées (`EntersEndpoint`) ne s'applique qu'à **l'arrivée** sur un rail, pas tant qu'on y reste. Un pot en butée émet quand même quelques LSB de bruit ADC ; avec un bypass inconditionnel (le comportement d'origine) chaque trame de bruit ré-appliquait 0 %, ce qui martelait le backend audio et faisait clignoter l'OSD par rafales.
 2. **Cache volume encodeur** (`EncoderVolumeTracker.cs`) — fenêtre 250 ms, extraite en classe pure et testée (`EncoderVolumeTrackerTests`). Si un encodeur ignore des ticks, vérifier ici.
 3. **Backend audio** — `IAudioService` a 2 implémentations, toutes deux avec un cache TTL (~300 ms) partagé entre canaux pour éviter de marteler COM/`pactl` à 10 Hz ; un `Set*` invalide le cache pour que la lecture suivante (OSD/LED) voie tout de suite le changement. Tester chaque OS séparément. Sous Linux, vérifier la sortie de `pactl list sink-inputs` si le mapping process échoue.
+   Linux : le master (default sink) est caché aussi, et un `pactl subscribe` permanent invalide les caches sur événement (`sink-input`, `sink`, `server` ; les événements `client` sont ignorés exprès — chaque `pactl` lancé en génère). Tant qu'il tourne, un cache reste valide jusqu'à un événement (5 s max) ; s'il meurt, repli sur le TTL de 300 ms puis relance après 2 s. Les caches utilisent un compteur de génération : une invalidation pendant un fetch en cours empêche ce résultat d'être réutilisé. Avant ça : ~27 lancements de `pactl`/s en permanence.
 4. **Threading** — `SerialService` tourne sur un thread background avec reconnexion automatique (voir « Connexion série ») ; les events traversent vers le thread UI via `Dispatcher.UIThread.Post`. `LedController` poll sur un timer threadpool (garde anti-réentrance) et protège `_lastLedStates` par le même verrou que `_channels`. Tous les `await` de la boucle série utilisent `ConfigureAwait(false)` : `Dispose()`/`StopAsync().Wait()` peuvent bloquer sans risque de deadlock même appelés depuis le thread UI.
 5. **Config round-trip** — `config.json` est écrit en camelCase et relu avec `PropertyNameCaseInsensitive` (sinon la config se vide silencieusement). Voir aussi la note sur `UpdateConfig` dans la section Configuration : ne jamais muter `configService.Config` en place, toujours passer par `Config.Clone()` + `UpdateConfig(...)`.
 6. **Wayland** — le chrome custom et l'OSD (positionnement absolu, click-through) sont best-effort sous Wayland ; X11 est sans souci. Le click-through de l'OSD est Windows-only (`#if WINDOWS`, P/Invoke user32).
-7. **Tray sous GNOME** — la `TrayIcon` Avalonia nécessite l'extension AppIndicator sur GNOME (sinon pas d'icône, mais l'app tourne quand même). Fermer la fenêtre = réduire au tray (l'app reste vivante pour écouter l'Arduino). **Piège connu, pas encore corrigé** : sans AppIndicator, la fenêtre cachée n'a plus aucun moyen d'être rouverte depuis l'UI (il faut tuer le process) — à traiter si ça revient comme demande.
+   **OSD sous X11** : `OsdWindow` passe sa fenêtre en *override-redirect* (P/Invoke libX11, avant le premier `Show()`). Sans ça, la prévention du vol de focus de GNOME/mutter l'empile sous la fenêtre active et affiche une notification « “Window” est prêt » à chaque mouvement de slider — `ShowActivated="False"` ne l'évite pas.
+7. **Tray sous GNOME** — la `TrayIcon` Avalonia nécessite l'extension AppIndicator sur GNOME (sinon pas d'icône, mais l'app tourne quand même). Fermer la fenêtre = réduire au tray (l'app reste vivante pour écouter l'Arduino). Sans AppIndicator, la fenêtre cachée se rouvre en relançant l'app (menu / `DeejControl`) grâce à l'instance unique.
+8. **CPU au repos** — ~3 % d'un cœur, surtout la boucle de lecture série : l'implémentation Unix de `System.IO.Ports` scrute à ~1 ms tant que des trames arrivent, et un pot bruité (±2 LSB, au-dessus du `POT_MIN_CHANGE = 2` du firmware) en envoie ~10/s en continu. Levier le plus simple si besoin : monter `POT_MIN_CHANGE` dans le firmware.
 
 ## Tests
 
@@ -183,7 +226,7 @@ dossier temporaire au lieu du vrai dossier utilisateur — voir `[InternalsVisib
 tests automatisés — dépendances externes (COM, `pactl`, port série, fenêtres) non mockées.
 
 ## Contraintes à respecter
-- Pas de DTR/RTS sur le port série (reboot Arduino).
+- Pas de DTR/RTS sur le port série (reboot Arduino) — sauf l'impulsion de reset volontaire faite à la connexion sous Linux (voir « Connexion série »).
 - L'`id` de canal en config doit correspondre à l'`id` envoyé par l'Arduino.
 - Les noms de process dans `target` sont normalisés (sans `.exe`).
 - NAudio ne compile **que** pour la cible `-windows` → garder le code Windows sous `#if WINDOWS`.

@@ -15,20 +15,40 @@ namespace DeejControl.Services;
 ///             matches the configured target by binary name, app name, or PID.
 ///   others  → every sink-input that no process channel's target matches.
 ///
-/// `pactl list sink-inputs` is spawned as a subprocess, so calling it per channel per LED tick
-/// (10 Hz) would mean several subprocess spawns a second regardless of whether anything
-/// changed. Reads share one cached parse for <see cref="InputsCacheTtl"/>; writes always
-/// re-fetch fresh (so they act on current indices) and invalidate the cache immediately after,
-/// so the very next read reflects the change instead of a stale pre-write snapshot.
+/// `pactl` is spawned as a subprocess, and channel state is read per channel per LED tick
+/// (10 Hz) plus the UI refresh — polling that directly costs dozens of spawns a second, and
+/// several % of a CPU core for an app that idles in the tray all day. So reads are cached, and
+/// a long-lived `pactl subscribe` tells us when the cache is actually stale: while it runs,
+/// a cached read stays valid until PulseAudio reports a sink / sink-input / server change
+/// (<see cref="EventCacheTtl"/> is just a safety net). If the subscription dies, reads fall back
+/// to a short <see cref="PollCacheTtl"/> until it's restarted. Writes always re-fetch fresh (so
+/// they act on current indices) and invalidate right after, so the next read sees the change.
 /// </summary>
 public class PulseAudioService : IAudioService
 {
-    private static readonly TimeSpan InputsCacheTtl = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan PollCacheTtl = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan EventCacheTtl = TimeSpan.FromSeconds(5);
+    private const int SubscribeRestartDelayMs = 2000;
     private static readonly Regex PercentRegex = new(@"(\d+)%", RegexOptions.Compiled);
 
+    // Each cache is valid only for the generation it was fetched in: an invalidation that lands
+    // *while* a fetch is running bumps the generation, so that (possibly stale) result is never
+    // trusted afterwards — a plain "cached-at" timestamp would let it stick for the whole TTL.
     private readonly object _cacheLock = new();
     private List<SinkInput>? _cachedInputs;
     private DateTime _cachedAt = DateTime.MinValue;
+    private long _inputsGen, _cachedInputsGen = -1;
+
+    private readonly object _masterCacheLock = new();
+    private (float volume, bool muted) _cachedMaster;
+    private DateTime _masterCachedAt = DateTime.MinValue;
+    private long _masterGen, _cachedMasterGen = -1;
+
+    private Process? _subscribeProcess;
+    private volatile bool _eventsLive;
+    private volatile bool _disposed;
+
+    private TimeSpan CacheTtl => _eventsLive ? EventCacheTtl : PollCacheTtl;
 
     private bool _available;
     private bool _initialized;
@@ -48,34 +68,91 @@ public class PulseAudioService : IAudioService
             Console.WriteLine(
                 "[PulseAudioService] `pactl` unavailable. Install it with: " +
                 "sudo apt install pulseaudio-utils  (works with PulseAudio and PipeWire).");
+            return;
+        }
+
+        StartEventSubscription();
+    }
+
+    // ── Change notifications (pactl subscribe) ────────────────────────────
+    private void StartEventSubscription()
+    {
+        if (_disposed) return;
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "pactl",
+                Arguments = "subscribe",
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            psi.Environment["LC_ALL"] = "C";
+            psi.Environment["LANG"] = "C";
+
+            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            p.OutputDataReceived += (_, e) => { if (e.Data != null) OnPulseEvent(e.Data); };
+            p.Exited += (_, _) => OnSubscriptionExited(p);
+            p.Start();
+            p.BeginOutputReadLine();
+            _subscribeProcess = p;
+            _eventsLive = true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PulseAudioService] pactl subscribe failed, polling instead: {ex.Message}");
+            _eventsLive = false;
+        }
+    }
+
+    private void OnSubscriptionExited(Process p)
+    {
+        _eventsLive = false;
+        InvalidateInputsCache();
+        InvalidateMasterCache();
+        p.Dispose();
+        if (_disposed) return;
+
+        // PulseAudio/PipeWire restarted (or pactl crashed): poll meanwhile, then resubscribe.
+        _ = Task.Delay(SubscribeRestartDelayMs).ContinueWith(_ => StartEventSubscription(), TaskScheduler.Default);
+    }
+
+    // Lines look like: Event 'change' on sink-input #42 / on sink #49 / on server #-1.
+    // "client" events (every pactl we spawn connects as one) are deliberately ignored —
+    // reacting to them would make our own reads invalidate the cache they just filled.
+    private void OnPulseEvent(string line)
+    {
+        if (line.Contains(" on sink-input ", StringComparison.Ordinal))
+        {
+            InvalidateInputsCache();
+        }
+        else if (line.Contains(" on sink ", StringComparison.Ordinal) ||
+                 line.Contains(" on server", StringComparison.Ordinal))
+        {
+            InvalidateMasterCache();
         }
     }
 
     // ── Master (default sink) ─────────────────────────────────────────────
-    public float GetMasterVolume()
-    {
-        var r = Run("get-sink-volume @DEFAULT_SINK@");
-        if (!r.ok) return 0f;
-        var m = PercentRegex.Match(r.stdout);
-        if (m.Success && int.TryParse(m.Groups[1].Value, out var pct))
-            return Math.Clamp(pct / 100f, 0f, 1f);
-        return 0f;
-    }
+    // Cached like the sink-inputs: a master channel is read on every LED tick (10 Hz) plus the
+    // UI refresh, i.e. two pactl spawns per read — ~25 spawns/s for as long as the app runs.
+    public float GetMasterVolume() => MasterStateCached().volume;
 
     public void SetMasterVolume(float volume)
     {
         var pct = (int)Math.Round(Math.Clamp(volume, 0f, 1f) * 100f);
         Run($"set-sink-volume @DEFAULT_SINK@ {pct.ToString(CultureInfo.InvariantCulture)}%");
+        InvalidateMasterCache();
     }
 
-    public bool GetMasterMute()
-    {
-        var r = Run("get-sink-mute @DEFAULT_SINK@");
-        return r.ok && r.stdout.Contains("yes", StringComparison.OrdinalIgnoreCase);
-    }
+    public bool GetMasterMute() => MasterStateCached().muted;
 
     public void SetMasterMute(bool mute)
-        => Run($"set-sink-mute @DEFAULT_SINK@ {(mute ? 1 : 0)}");
+    {
+        Run($"set-sink-mute @DEFAULT_SINK@ {(mute ? 1 : 0)}");
+        InvalidateMasterCache();
+    }
 
     public void ToggleMasterMute() => SetMasterMute(!GetMasterMute());
 
@@ -194,7 +271,13 @@ public class PulseAudioService : IAudioService
         return state;
     }
 
-    public void Dispose() { /* nothing to release — pactl is stateless */ }
+    public void Dispose()
+    {
+        _disposed = true;
+        var p = _subscribeProcess;
+        _subscribeProcess = null;
+        try { if (p is { HasExited: false }) p.Kill(); } catch { /* already gone */ }
+    }
 
     // ── Matching ──────────────────────────────────────────────────────────
     private List<SinkInput> MatchingInputs(string target, bool freshRequired)
@@ -270,20 +353,48 @@ public class PulseAudioService : IAudioService
         lock (_cacheLock)
         {
             var now = DateTime.UtcNow;
-            if (_cachedInputs != null && now - _cachedAt < InputsCacheTtl)
+            var gen = Interlocked.Read(ref _inputsGen);
+            if (_cachedInputs != null && _cachedInputsGen == gen && now - _cachedAt < CacheTtl)
                 return _cachedInputs;
 
             var fresh = ParseSinkInputs();
             _cachedInputs = fresh;
+            _cachedInputsGen = gen;
             _cachedAt = now;
             return fresh;
         }
     }
 
-    private void InvalidateInputsCache()
+    // Lock-free on purpose: called from the pactl-subscribe reader thread, which must never
+    // wait behind a fetch that is itself spawning pactl.
+    private void InvalidateInputsCache() => Interlocked.Increment(ref _inputsGen);
+
+    private (float volume, bool muted) MasterStateCached()
     {
-        lock (_cacheLock) _cachedAt = DateTime.MinValue;
+        lock (_masterCacheLock)
+        {
+            var now = DateTime.UtcNow;
+            var gen = Interlocked.Read(ref _masterGen);
+            if (_cachedMasterGen == gen && now - _masterCachedAt < CacheTtl)
+                return _cachedMaster;
+
+            var volume = 0f;
+            var v = Run("get-sink-volume @DEFAULT_SINK@");
+            var m = v.ok ? PercentRegex.Match(v.stdout) : null;
+            if (m is { Success: true } && int.TryParse(m.Groups[1].Value, out var pct))
+                volume = Math.Clamp(pct / 100f, 0f, 1f);
+
+            var mute = Run("get-sink-mute @DEFAULT_SINK@");
+            var muted = mute.ok && mute.stdout.Contains("yes", StringComparison.OrdinalIgnoreCase);
+
+            _cachedMaster = (volume, muted);
+            _cachedMasterGen = gen;
+            _masterCachedAt = now;
+            return _cachedMaster;
+        }
     }
+
+    private void InvalidateMasterCache() => Interlocked.Increment(ref _masterGen);
 
     // ── pactl parsing ─────────────────────────────────────────────────────
     private sealed class SinkInput

@@ -4,6 +4,9 @@
     <!-- Multi-target: the Windows build gets NAudio + WindowsAudioService;
          the plain net10.0 build (used for Linux) gets only PulseAudioService. -->
     <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <!-- Lets `dotnet build` of the whole solution work on Linux too (compiles the -windows
+         target against the downloaded targeting pack instead of failing with NETSDK1073). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>DeejControl</RootNamespace>

@@ -186,6 +186,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         _orchestrator.ConnectionStatusChanged += OnConnectionStatusChanged;
         _orchestrator.StatusMessageChanged    += OnStatusMessageChanged;
         _orchestrator.DebugLog                += OnDebugLog;
+        // The serial link starts before this VM exists and may already be up.
+        IsConnected = _orchestrator.IsConnected;
 
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _updateTimer.Tick += UpdateChannelStates;
@@ -195,11 +197,13 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         LoadConfigChannels();
     }
 
-    public async Task InitializeAsync()
+    /// <summary>Waits for the orchestrator's startup (already kicked off by App.StartCore
+    /// before the UI existed), then loads what it produced.</summary>
+    public async Task InitializeAsync(Task orchestratorInit)
     {
         try
         {
-            await _orchestrator.InitializeAsync();
+            await orchestratorInit;
             LoadConfigChannels();
         }
         catch (Exception ex)

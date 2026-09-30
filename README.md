@@ -13,7 +13,7 @@ Contrôleur de volume **cross-platform (Windows + Linux/Ubuntu)** en Avalonia po
 
 Compiler la solution :
 ```bash
-dotnet build -c Release
+dotnet build -c Release   # sous Linux, compile aussi la cible -windows (EnableWindowsTargeting)
 ```
 
 ### Lancer (dev)
@@ -36,18 +36,55 @@ sudo apt install pulseaudio-utils      # fournit pactl (OK aussi sous PipeWire)
 sudo usermod -aG dialout $USER         # accès au port série, puis re-login
 cd dist/linux-x64 && chmod +x run.sh && ./run.sh
 ```
-Le port série est `/dev/ttyACM0` ou `/dev/ttyUSB0` sous Linux (au lieu de `COMx`).
+Le port série est `/dev/ttyACM0` ou `/dev/ttyUSB0` sous Linux (au lieu de `COMx`). Mieux :
+le chemin stable `/dev/serial/by-id/usb-...`, qui ne change pas si un autre adaptateur série
+est branché (`ls /dev/serial/by-id/`).
+
+### Installer sur un poste Linux (démarrage automatique au login)
+```bash
+scripts/install-linux.sh               # build + installation, puis lance l'app dans le tray
+scripts/install-linux.sh --uninstall   # retire tout ce qui suit (garde config.json)
+```
+Installation pour l'utilisateur courant, **sans sudo**. Prérequis : le SDK .NET 10 (`dotnet` dans
+le PATH, ou installé par utilisateur dans `~/.dotnet` — le script le trouve tout seul). Le script
+avertit (sans bloquer) si `pactl` manque ou si l'utilisateur n'est pas dans le groupe `dialout`.
+
+Ce qu'il fait :
+1. `dotnet publish` self-contained + ReadyToRun (pas de runtime .NET à installer, démarrage rapide) ;
+2. arrête l'instance en cours s'il y en a une (`pkill -x DeejControl`) ;
+3. copie l'app dans `~/.local/opt/DeejControl/` (remplacée entièrement à chaque installation) ;
+4. crée l'entrée de menu `~/.local/share/applications/deejcontrol.desktop` + l'icône ;
+5. crée l'autostart `~/.config/autostart/deejcontrol.desktop`, qui lance l'app avec
+   `--minimized` : **directement dans le tray, sans fenêtre** ;
+6. lance l'app tout de suite (pas besoin de se reconnecter).
+
+**Mettre à jour** après une modification du code : relancer `scripts/install-linux.sh`.
+
+Au quotidien : l'app tourne en tray ; l'entrée de menu « deej·studio » (ou relancer
+`DeejControl`) ré-affiche la fenêtre de l'instance déjà lancée — une seule instance par
+utilisateur. Fermer la fenêtre la renvoie dans le tray ; « Exit » dans le menu du tray quitte.
+
+Démarrage : le port série est ouvert ~0,1 s après le lancement, avant même l'interface ;
+l'Arduino est redémarré à la connexion pour qu'il renvoie la position de tous les sliders, et les
+volumes sont appliqués ~1,6 s après le lancement (dont ~1,5 s de bootloader Arduino).
+
+Dépannage : `DEEJ_DEBUG=1 ~/.local/opt/DeejControl/DeejControl` affiche le journal de l'onglet
+Monitor sur la console (arrêter d'abord l'instance du tray, sinon ce lancement ne fait que
+ré-afficher sa fenêtre). Lancée par l'autostart, la sortie console de l'app va dans le journal :
+`journalctl --user -u app-deejcontrol@autostart.service`.
 
 ## Configuration
 
-Le fichier `config.json` à la racine pilote le port série, l'OSD et les canaux.
+Le fichier `config.json` pilote le port série, l'OSD et les canaux. Il est dans un dossier par
+utilisateur (créé avec des valeurs par défaut au premier lancement) :
+Windows `%APPDATA%\DeejControl\config.json`, Linux `~/.config/DeejControl/config.json`.
 
 Base recommandée :
 
 ```json
 {
   "comPort": "COM4",
-  "baudRate": 9600,
+  "baudRate": 115200,
   "osd": {
     "enabled": true,
     "timeoutMs": 1000
@@ -155,7 +192,7 @@ DeejControl.App (Avalonia, net10.0 ; net10.0-windows)
 ```cpp
 // Exemple minimal Arduino
 void setup() {
-  Serial.begin(9600);
+  Serial.begin(115200); // doit correspondre à baudRate dans config.json
 }
 
 void loop() {

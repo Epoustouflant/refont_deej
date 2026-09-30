@@ -16,6 +16,38 @@ public partial class App : Application
     private TrayIcon? _tray;
     private bool _exiting;
 
+    // Built by StartCore() (from Program.Main, before Avalonia exists), then adopted by the UI.
+    private static DeejOrchestrator? s_orchestrator;
+    private static AvaloniaOsdService? s_osd;
+    private static Task s_coreInit = Task.CompletedTask;
+
+    /// <summary>
+    /// Composition root for the non-UI part: picks the audio backend for this OS, wires the
+    /// orchestrator and starts it (audio, config, serial loop) on a worker thread. Must not
+    /// touch Avalonia — it runs before the framework is initialized.
+    /// </summary>
+    public static void StartCore()
+    {
+        try
+        {
+            var audio = AudioServiceFactory.Create();
+            s_osd = new AvaloniaOsdService();
+            s_orchestrator = new DeejOrchestrator(audio, s_osd);
+            // DEEJ_DEBUG=1 mirrors the Monitor tab's log to stdout, for diagnosing a
+            // headless/autostarted instance (no window to open the Monitor tab in).
+            if (Environment.GetEnvironmentVariable("DEEJ_DEBUG") == "1")
+            {
+                s_orchestrator.DebugLog += line => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {line}");
+                s_orchestrator.StatusMessageChanged += msg => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} STATUS {msg}");
+            }
+            s_coreInit = Task.Run(s_orchestrator.InitializeAsync);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Startup error: {ex}");
+        }
+    }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
@@ -26,21 +58,23 @@ public partial class App : Application
             // (it must stay alive to keep listening to the device).
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            // --minimized (used by the login autostart entry): start straight in the tray.
+            var startHidden = desktop.Args?.Contains("--minimized") == true;
+
             try
             {
-                // Composition root: pick the audio backend for this OS, wire the orchestrator.
-                var audio = AudioServiceFactory.Create();
-                var osd = new AvaloniaOsdService();
-                var orchestrator = new DeejOrchestrator(audio, osd);
-                _vm = new MainViewModel(orchestrator);
+                if (s_orchestrator == null) StartCore(); // e.g. launched via the XAML previewer
+                s_osd!.MarkUiReady();
+                _vm = new MainViewModel(s_orchestrator!);
+                _ = _vm.InitializeAsync(s_coreInit);
 
-                _mainWindow = new MainWindow { DataContext = _vm };
-                _mainWindow.Closing += OnMainWindowClosing;
-
+                // The main window is only built the first time it's shown (tray, relaunch, or
+                // no --minimized flag): at login nobody is looking at it.
                 SetupTray();
+                SingleInstance.Listen(ShowWindow);
 
-                _mainWindow.Show();
-                _ = _vm.InitializeAsync();
+                if (!startHidden)
+                    ShowWindow();
             }
             catch (Exception ex)
             {
@@ -93,7 +127,12 @@ public partial class App : Application
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_mainWindow == null) return;
+            if (_exiting || _vm == null) return;
+            if (_mainWindow == null)
+            {
+                _mainWindow = new MainWindow { DataContext = _vm };
+                _mainWindow.Closing += OnMainWindowClosing;
+            }
             _mainWindow.Show();
             if (_mainWindow.WindowState == WindowState.Minimized)
                 _mainWindow.WindowState = WindowState.Normal;
