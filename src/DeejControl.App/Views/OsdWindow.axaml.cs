@@ -11,6 +11,8 @@ public partial class OsdWindow : Window
     public OsdWindow()
     {
         InitializeComponent();
+        if (OperatingSystem.IsLinux())
+            TryMakeOverrideRedirect();
     }
 
     public void UpdateDisplay(ChannelState state)
@@ -67,6 +69,77 @@ public partial class OsdWindow : Window
         TryMakeClickThrough();
 #endif
     }
+
+    // ── X11: take the overlay out of the window manager's hands ─────────────
+    // As a regular (WM-managed) window, GNOME/mutter's focus-stealing prevention kicks in every
+    // time the OSD maps without the user having just interacted with the app — i.e. always:
+    // it gets stacked *under* the focused window and a "“Window” is ready" notification shows up
+    // instead. ShowActivated=False doesn't avoid that. An override-redirect window (what menus
+    // and tooltips use) is never managed, focused or restacked by the WM: it just appears on top.
+    // The X window already exists at this point (created by the Window constructor) but isn't
+    // mapped yet, so the attribute applies from the very first Show().
+    private void TryMakeOverrideRedirect()
+    {
+        try
+        {
+            var handle = TryGetPlatformHandle();
+            if (handle == null || handle.HandleDescriptor != "XID") return; // not the X11 backend
+
+            var display = XOpenDisplay(IntPtr.Zero);
+            if (display == IntPtr.Zero) return;
+            try
+            {
+                var attrs = new XSetWindowAttributes { override_redirect = 1 };
+                XChangeWindowAttributes(display, handle.Handle, CWOverrideRedirect, ref attrs);
+                XFlush(display);
+            }
+            finally
+            {
+                XCloseDisplay(display);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Worst case the OSD keeps the old behavior; never fail the volume change over it.
+            Console.WriteLine($"[OsdWindow] override-redirect failed: {ex.Message}");
+        }
+    }
+
+    private const nint CWOverrideRedirect = 1 << 9;
+
+    // Mirrors Xlib's XSetWindowAttributes (unsigned long/long → nint, Bool/int → int), so the
+    // field offsets match on 64-bit; only override_redirect is read, per the value mask.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XSetWindowAttributes
+    {
+        public nint background_pixmap;
+        public nint background_pixel;
+        public nint border_pixmap;
+        public nint border_pixel;
+        public int bit_gravity;
+        public int win_gravity;
+        public int backing_store;
+        public nint backing_planes;
+        public nint backing_pixel;
+        public int save_under;
+        public nint event_mask;
+        public nint do_not_propagate_mask;
+        public int override_redirect;
+        public nint colormap;
+        public nint cursor;
+    }
+
+    [DllImport("libX11.so.6")]
+    private static extern IntPtr XOpenDisplay(IntPtr displayName);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XCloseDisplay(IntPtr display);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XChangeWindowAttributes(IntPtr display, IntPtr window, nint valueMask, ref XSetWindowAttributes attributes);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XFlush(IntPtr display);
 
 #if WINDOWS
     // Make the overlay click-through on Windows (WS_EX_LAYERED | WS_EX_TRANSPARENT).
