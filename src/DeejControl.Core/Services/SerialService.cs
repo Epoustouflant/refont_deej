@@ -14,13 +14,20 @@ namespace DeejControl.Services;
 public class SerialService : IDisposable
 {
     public const int ReconnectDelayMs = 3000;
-    private const int PostOpenSettleMs = 2000; // let the board settle if it still auto-resets on open
+    // Upper bound on the wait for the firmware to prove it's alive (first valid frame) before
+    // the link is declared ready anyway — e.g. a board that didn't reset and has nothing to send.
+    private const int PostOpenSettleMs = 2000;
+    private const int ResetPulseMs = 50;
     private const int PollIdleDelayMs = 15;
 
     private SerialPort? _serialPort;
     private CancellationTokenSource? _cts;
     private Task? _runTask;
     private volatile bool _autoReconnect;
+    // True once the firmware is running (first valid frame, or PostOpenSettleMs elapsed). Until
+    // then the board may still be in its bootloader, so nothing is written to it.
+    private volatile bool _linkReady;
+    private DateTime _openedAt;
     private string _portName = "";
     private int _baudRate;
     private readonly StringBuilder _receiveBuffer = new();
@@ -38,7 +45,7 @@ public class SerialService : IDisposable
     /// raw serial traffic reported through <see cref="RawLineSent"/>/<see cref="RawLineReceived"/>).</summary>
     public event Action<string>? StatusChanged;
 
-    public bool IsConnected => _serialPort?.IsOpen == true;
+    public bool IsConnected => _linkReady && _serialPort?.IsOpen == true;
 
     /// <summary>
     /// (Re)starts the connection loop for the given port/baud. Returns once the loop has been
@@ -126,13 +133,37 @@ public class SerialService : IDisposable
 
             port.Open();
             _serialPort = port;
+            _linkReady = false;
             RawLineSent?.Invoke("SYS OPEN success");
 
-            if (!await DelayOrStop(PostOpenSettleMs, ct).ConfigureAwait(false))
-                return false;
+            // Linux raises DTR in open() and DtrEnable=false drops it again right after: with a
+            // CH340 that glitch resets the board only *some* of the time. Pulse DTR on purpose so
+            // it's deterministic — the firmware only reports pots when they move, so the reset's
+            // boot-time burst is the only way to learn every slider's position at connect time.
+            // (Windows doesn't touch DTR on open, so there's no glitch to tame there.)
+            if (OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    port.DtrEnable = true;
+                    if (!await DelayOrStop(ResetPulseMs, ct).ConfigureAwait(false))
+                        return false;
+                    port.DtrEnable = false;
+                    port.DiscardInBuffer();
+                    RawLineSent?.Invoke("SYS RESET pulse (DTR)");
+                }
+                catch (IOException ex)
+                {
+                    // No modem lines on this port (pty, some USB-CDC stacks): skip the reset
+                    // rather than failing the whole connection.
+                    RawLineSent?.Invoke($"SYS RESET pulse unsupported: {ex.Message}");
+                }
+            }
 
-            ConnectionChanged?.Invoke(true);
-            StatusChanged?.Invoke($"Connected to {portName}");
+            // No fixed settle delay: reading starts right away (bootloader noise just fails to
+            // parse) and the link is declared ready on the first valid frame — see MarkLinkReady.
+            _openedAt = DateTime.UtcNow;
+            StatusChanged?.Invoke($"Opened {portName}, waiting for device...");
             return true;
         }
         catch (Exception ex)
@@ -152,6 +183,9 @@ public class SerialService : IDisposable
             var port = _serialPort;
             if (port == null || !port.IsOpen)
                 return; // fell out from under us; let the outer loop reopen it
+
+            if (!_linkReady && (DateTime.UtcNow - _openedAt).TotalMilliseconds >= PostOpenSettleMs)
+                MarkLinkReady();
 
             try
             {
@@ -180,10 +214,19 @@ public class SerialService : IDisposable
         }
     }
 
+    private void MarkLinkReady()
+    {
+        if (_linkReady) return;
+        _linkReady = true;
+        ConnectionChanged?.Invoke(true);
+        StatusChanged?.Invoke($"Connected to {_portName}");
+    }
+
     private void ClosePort(bool reportDisconnect)
     {
         var port = _serialPort;
         _serialPort = null;
+        _linkReady = false;
         if (port == null) return;
 
         var wasOpen = port.IsOpen;
@@ -271,11 +314,14 @@ public class SerialService : IDisposable
             var type = parts[0];
             if (!int.TryParse(parts[1], out var channelId)) return;
 
+            // A well-formed frame means the firmware is up: declare the link ready *before*
+            // dispatching it, so subscribers see "connected" ahead of the boot-time pot burst.
             switch (type.ToUpper())
             {
                 case "P": // Potentiometer
                     if (parts.Length >= 3 && int.TryParse(parts[2], out var potValue))
                     {
+                        MarkLinkReady();
                         PotentiometerChanged?.Invoke(new PotentiometerEvent(channelId, potValue));
                     }
                     break;
@@ -283,11 +329,13 @@ public class SerialService : IDisposable
                 case "E": // Encoder
                     if (parts.Length >= 3 && int.TryParse(parts[2], out var delta))
                     {
+                        MarkLinkReady();
                         EncoderChanged?.Invoke(new EncoderEvent(channelId, delta));
                     }
                     break;
 
                 case "C": // Click
+                    MarkLinkReady();
                     ButtonClicked?.Invoke(new ClickEvent(channelId));
                     break;
             }

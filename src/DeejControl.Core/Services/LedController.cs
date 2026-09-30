@@ -15,6 +15,7 @@ public class LedController : IDisposable
     private readonly object _lock = new();
     private System.Timers.Timer? _updateTimer;
     private int _ticking; // re-entrancy guard
+    private volatile bool _resendPending;
 
     public LedController(SerialService serialService, IAudioService audioService, List<Channel> channels)
     {
@@ -58,6 +59,12 @@ public class LedController : IDisposable
             // dictionary (concurrent Dictionary access is not just "stale data", it can throw).
             lock (_lock)
             {
+                if (_resendPending)
+                {
+                    _resendPending = false;
+                    _lastLedStates.Clear();
+                }
+
                 foreach (var channel in _channels)
                 {
                     var state = _audioService.GetChannelState(channel);
@@ -89,6 +96,10 @@ public class LedController : IDisposable
             _lastLedStates.Clear();
         }
     }
+
+    /// <summary>Forgets what was last sent so the next tick pushes every channel's LED again —
+    /// needed after the board reboots (its LEDs come back blank).</summary>
+    public void ResendAll() => _resendPending = true; // flag, not the lock: a tick may hold it while querying audio
 
     public void Dispose()
     {
