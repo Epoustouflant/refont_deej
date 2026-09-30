@@ -9,20 +9,11 @@ public class DeejOrchestrator : IDisposable
     private readonly IAudioService _audioService;
     private readonly IOsdService _osdService;
     private readonly LedController _ledController;
+    private readonly PotSmoother _potSmoother = new();
+    private readonly EncoderVolumeTracker _encoderTracker = new();
 
-    private readonly Dictionary<int, DateTime> _lastPotUpdate = new();
-    private readonly Dictionary<int, int> _lastAppliedPotValue = new();
-    private readonly Dictionary<int, int> _latestPotValue = new();
     private readonly Dictionary<int, CancellationTokenSource> _potFlushTokens = new();
-    private readonly Dictionary<int, float> _lastEncoderAppliedVolume = new();
-    private readonly Dictionary<int, DateTime> _lastEncoderAppliedAt = new();
-    private readonly object _potLock = new();
-    private const int PotJitterThreshold = 5; // Minimum change to apply
-    private const int PotUpdateRateMs = 50; // Max update rate
-    private const int PotMinRaw = 0;
-    private const int PotMaxRaw = 1023;
-    private const int PotEdgeThreshold = 10; // Always allow near endpoints
-    private const int EncoderVolumeCacheMs = 250;
+    private readonly object _potFlushLock = new();
 
     public event Action<bool>? ConnectionStatusChanged;
     public event Action<string>? StatusMessageChanged;
@@ -48,12 +39,19 @@ public class DeejOrchestrator : IDisposable
         _serialService.EncoderChanged += OnEncoderChanged;
         _serialService.ButtonClicked += OnButtonClicked;
         _serialService.ConnectionChanged += OnConnectionChanged;
+        _serialService.StatusChanged += OnSerialStatusChanged;
         _serialService.RawLineReceived += OnRawLineReceived;
         _serialService.RawLineSent += OnRawLineSent;
         _serialService.RawDataReceived += OnRawDataReceived;
         _configService.ConfigLoaded += OnConfigLoaded;
     }
 
+    /// <summary>
+    /// Boots audio + config, then starts the LED poller and the serial link. The serial link
+    /// retries on its own in the background if the device isn't plugged in yet or drops later,
+    /// so this app behaves like the tray-resident listener it's meant to be: no manual "Connect"
+    /// click required after every launch.
+    /// </summary>
     public async Task InitializeAsync()
     {
         try
@@ -64,7 +62,10 @@ public class DeejOrchestrator : IDisposable
             StatusMessageChanged?.Invoke("Loading configuration...");
             await _configService.LoadConfigAsync();
 
-            StatusMessageChanged?.Invoke("Ready");
+            _ledController.Start();
+
+            var config = _configService.Config;
+            await _serialService.StartAsync(config.ComPort, config.BaudRate);
         }
         catch (Exception ex)
         {
@@ -73,144 +74,75 @@ public class DeejOrchestrator : IDisposable
         }
     }
 
-    public async Task StartAsync()
+    /// <summary>Manually (re)connects to a specific port/baud, e.g. from the Connection page.</summary>
+    public Task StartAsync(string port, int baud)
     {
-        try
-        {
-            var config = _configService.Config;
-            StatusMessageChanged?.Invoke($"Connecting to {config.ComPort}...");
-
-            await _serialService.StartAsync(config.ComPort, config.BaudRate);
-            _ledController.Start();
-
-            StatusMessageChanged?.Invoke("Connected and running");
-        }
-        catch (Exception ex)
-        {
-            StatusMessageChanged?.Invoke($"Connection error: {ex.Message}");
-            throw;
-        }
+        StatusMessageChanged?.Invoke($"Connecting to {port}...");
+        return _serialService.StartAsync(port, baud);
     }
 
-    public async Task StartAsync(string port, int baud)
-    {
-        try
-        {
-            StatusMessageChanged?.Invoke($"Connecting to {port}...");
-            await _serialService.StartAsync(port, baud);
-            _ledController.Start();
-            StatusMessageChanged?.Invoke("Connected and running");
-        }
-        catch (Exception ex)
-        {
-            StatusMessageChanged?.Invoke($"Connection error: {ex.Message}");
-            throw;
-        }
-    }
-
+    /// <summary>Manually disconnects. The LED poller keeps running (LED sends just no-op while
+    /// disconnected) so it resumes instantly if the link comes back.</summary>
     public async Task StopAsync()
     {
         StatusMessageChanged?.Invoke("Disconnecting...");
-
-        _ledController.Stop();
         await _serialService.StopAsync();
-
-        StatusMessageChanged?.Invoke("Disconnected");
     }
 
     private void OnPotentiometerChanged(PotentiometerEvent e)
     {
         DebugLog?.Invoke($"RX P channel={e.ChannelId} value={e.Value}");
-        var channel = _configService.Config.Channels.FirstOrDefault(c => c.Id == e.ChannelId);
+        var channel = FindChannel(e.ChannelId);
         if (channel == null)
         {
             DebugLog?.Invoke($"DROP P channel={e.ChannelId}: channel not found");
             return;
         }
-        if (!string.Equals(channel.Input, "pot", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(channel.Input, ChannelInput.Pot, StringComparison.OrdinalIgnoreCase))
         {
             DebugLog?.Invoke($"DROP P channel={e.ChannelId}: input={channel.Input}, expected=pot");
             return;
         }
 
-        var rawValue = Math.Clamp(e.Value, PotMinRaw, PotMaxRaw);
-        var shouldApplyNow = false;
         var now = DateTime.UtcNow;
-
-        lock (_potLock)
+        if (_potSmoother.OnReading(e.ChannelId, e.Value, now, out var rawToApply))
         {
-            _latestPotValue[e.ChannelId] = rawValue;
-
-            if (!_lastPotUpdate.TryGetValue(e.ChannelId, out var lastUpdate))
-            {
-                shouldApplyNow = true;
-            }
-            else
-            {
-                var elapsedMs = (now - lastUpdate).TotalMilliseconds;
-                var lastApplied = _lastAppliedPotValue.TryGetValue(e.ChannelId, out var v) ? v : rawValue;
-                var diff = Math.Abs(rawValue - lastApplied);
-                var nearEndpoint = IsNearPotEndpoint(rawValue);
-
-                shouldApplyNow = nearEndpoint || (elapsedMs >= PotUpdateRateMs && diff >= PotJitterThreshold);
-            }
-
-            if (shouldApplyNow)
-            {
-                ApplyPotValue(channel, rawValue, now);
-                CancelPotFlush_NoLock(e.ChannelId);
-            }
-            else
-            {
-                SchedulePotFlush_NoLock(e.ChannelId);
-            }
+            CancelPotFlush(e.ChannelId);
+            ApplyVolumeChange(channel, PotSmoother.ToVolumePercent(rawToApply, channel.Invert));
+        }
+        else
+        {
+            SchedulePotFlush(e.ChannelId);
         }
     }
 
-    private static bool IsNearPotEndpoint(int rawValue)
+    private void SchedulePotFlush(int channelId)
     {
-        return rawValue <= PotMinRaw + PotEdgeThreshold || rawValue >= PotMaxRaw - PotEdgeThreshold;
-    }
-
-    private void ApplyPotValue(Channel channel, int rawValue, DateTime appliedAt)
-    {
-        if (channel.Invert)
+        lock (_potFlushLock)
         {
-            rawValue = PotMaxRaw - rawValue;
+            CancelPotFlush_NoLock(channelId);
+
+            var cts = new CancellationTokenSource();
+            _potFlushTokens[channelId] = cts;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(PotSmoother.UpdateRateMs, cts.Token);
+                    FlushPendingPot(channelId);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal when superseded by a newer value.
+                }
+            });
         }
-
-        // Map 0-1023 to 0-1
-        var volumePercent = rawValue / (float)PotMaxRaw;
-        _lastPotUpdate[channel.Id] = appliedAt;
-        _lastAppliedPotValue[channel.Id] = Math.Clamp(effectiveRawForTracking(channel, rawValue), PotMinRaw, PotMaxRaw);
-        ApplyVolumeChange(channel, volumePercent);
     }
 
-    private static int effectiveRawForTracking(Channel channel, int mappedRaw)
+    private void CancelPotFlush(int channelId)
     {
-        // Store a comparable value in the same "physical raw" frame used by incoming events.
-        return channel.Invert ? PotMaxRaw - mappedRaw : mappedRaw;
-    }
-
-    private void SchedulePotFlush_NoLock(int channelId)
-    {
-        CancelPotFlush_NoLock(channelId);
-
-        var cts = new CancellationTokenSource();
-        _potFlushTokens[channelId] = cts;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(PotUpdateRateMs, cts.Token);
-                FlushPendingPot(channelId);
-            }
-            catch (OperationCanceledException)
-            {
-                // Normal when superseded by a newer value.
-            }
-        });
+        lock (_potFlushLock) CancelPotFlush_NoLock(channelId);
     }
 
     private void CancelPotFlush_NoLock(int channelId)
@@ -225,122 +157,83 @@ public class DeejOrchestrator : IDisposable
 
     private void FlushPendingPot(int channelId)
     {
-        Channel? channel;
-        int latestRaw;
-        DateTime now;
+        CancelPotFlush(channelId); // this flush has fired; drop the token bookkeeping either way
 
-        lock (_potLock)
-        {
-            channel = _configService.Config.Channels.FirstOrDefault(c => c.Id == channelId);
-            if (channel == null || !string.Equals(channel.Input, "pot", StringComparison.OrdinalIgnoreCase))
-            {
-                CancelPotFlush_NoLock(channelId);
-                return;
-            }
+        var channel = FindChannel(channelId);
+        if (channel == null || !string.Equals(channel.Input, ChannelInput.Pot, StringComparison.OrdinalIgnoreCase))
+            return;
 
-            if (!_latestPotValue.TryGetValue(channelId, out latestRaw))
-            {
-                CancelPotFlush_NoLock(channelId);
-                return;
-            }
-
-            var lastApplied = _lastAppliedPotValue.TryGetValue(channelId, out var v) ? v : latestRaw;
-            var diff = Math.Abs(latestRaw - lastApplied);
-
-            if (diff < PotJitterThreshold && !IsNearPotEndpoint(latestRaw))
-            {
-                CancelPotFlush_NoLock(channelId);
-                return;
-            }
-
-            now = DateTime.UtcNow;
-            ApplyPotValue(channel, latestRaw, now);
-            CancelPotFlush_NoLock(channelId);
-        }
+        var raw = _potSmoother.Flush(channelId, DateTime.UtcNow);
+        if (raw is int r)
+            ApplyVolumeChange(channel, PotSmoother.ToVolumePercent(r, channel.Invert));
     }
 
     private void OnEncoderChanged(EncoderEvent e)
     {
         DebugLog?.Invoke($"RX E channel={e.ChannelId} delta={e.Delta}");
-        var channel = _configService.Config.Channels.FirstOrDefault(c => c.Id == e.ChannelId);
+        var channel = FindChannel(e.ChannelId);
         if (channel == null)
         {
             DebugLog?.Invoke($"DROP E channel={e.ChannelId}: channel not found");
             return;
         }
-        if (!string.Equals(channel.Input, "encoder", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(channel.Input, ChannelInput.Encoder, StringComparison.OrdinalIgnoreCase))
         {
             DebugLog?.Invoke($"DROP E channel={e.ChannelId}: input={channel.Input}, expected=encoder");
             return;
         }
 
         var now = DateTime.UtcNow;
+        var cached = _encoderTracker.TryGetCached(e.ChannelId, now);
         float currentVolume;
-        if (_lastEncoderAppliedAt.TryGetValue(e.ChannelId, out var lastAppliedAt) &&
-            (now - lastAppliedAt).TotalMilliseconds <= EncoderVolumeCacheMs &&
-            _lastEncoderAppliedVolume.TryGetValue(e.ChannelId, out var cachedVolume))
+        if (cached is float cachedVolume)
         {
             currentVolume = cachedVolume;
             DebugLog?.Invoke($"BASE E channel={e.ChannelId} source=cache value={currentVolume:F3}");
         }
         else
         {
-            if (channel.TargetType == "master")
-            {
-                currentVolume = _audioService.GetMasterVolume();
-            }
-            else
-            {
-                currentVolume = _audioService.GetProcessVolume(channel.Target);
-            }
-
+            currentVolume = channel.TargetType == ChannelTargetType.Master
+                ? _audioService.GetMasterVolume()
+                : _audioService.GetProcessVolume(channel.Target);
             DebugLog?.Invoke($"BASE E channel={e.ChannelId} source=audio value={currentVolume:F3}");
         }
 
-        var volumeChange = (float)e.Delta * channel.Step / 100f;
-        var newVolume = Math.Clamp(currentVolume + volumeChange, 0f, 1f);
+        var newVolume = EncoderVolumeTracker.ComputeNewVolume(currentVolume, e.Delta, channel.Step);
         DebugLog?.Invoke(
             $"APPLY E channel={e.ChannelId} target={channel.TargetType}:{channel.Target} " +
-            $"step={channel.Step} current={currentVolume:F3} change={volumeChange:F3} new={newVolume:F3}");
+            $"step={channel.Step} current={currentVolume:F3} change={newVolume - currentVolume:F3} new={newVolume:F3}");
 
         ApplyVolumeChange(channel, newVolume);
-        _lastEncoderAppliedVolume[e.ChannelId] = newVolume;
-        _lastEncoderAppliedAt[e.ChannelId] = now;
+        _encoderTracker.Record(e.ChannelId, newVolume, now);
     }
 
     private void OnButtonClicked(ClickEvent e)
     {
         DebugLog?.Invoke($"RX C channel={e.ChannelId}");
-        var channel = _configService.Config.Channels.FirstOrDefault(c => c.Id == e.ChannelId);
+        var channel = FindChannel(e.ChannelId);
         if (channel == null) return;
 
-        if (channel.TargetType == "master")
-        {
+        if (channel.TargetType == ChannelTargetType.Master)
             _audioService.ToggleMasterMute();
-        }
         else
-        {
             _audioService.ToggleProcessMute(channel.Target);
-        }
 
-        // Show OSD for mute toggle
         var state = _audioService.GetChannelState(channel);
         _osdService.ShowVolumeChange(state);
     }
 
+    private Channel? FindChannel(int channelId)
+        => _configService.Config.Channels.FirstOrDefault(c => c.Id == channelId);
+
     private void ApplyVolumeChange(Channel channel, float volume)
     {
         var clamped = Math.Clamp(volume, 0f, 1f);
-        if (channel.TargetType == "master")
-        {
+        if (channel.TargetType == ChannelTargetType.Master)
             _audioService.SetMasterVolume(clamped);
-        }
         else
-        {
             _audioService.SetProcessVolume(channel.Target, clamped);
-        }
 
-        // Show OSD
         var state = _audioService.GetChannelState(channel);
         DebugLog?.Invoke(
             $"STATE channel={channel.Id} target={channel.TargetType}:{channel.Target} " +
@@ -351,6 +244,11 @@ public class DeejOrchestrator : IDisposable
     private void OnConnectionChanged(bool isConnected)
     {
         ConnectionStatusChanged?.Invoke(isConnected);
+    }
+
+    private void OnSerialStatusChanged(string message)
+    {
+        StatusMessageChanged?.Invoke(message);
     }
 
     private void OnRawLineReceived(string line)
@@ -391,9 +289,9 @@ public class DeejOrchestrator : IDisposable
 
     public void ToggleChannelMute(int channelId)
     {
-        var ch = _configService.Config.Channels.FirstOrDefault(c => c.Id == channelId);
+        var ch = FindChannel(channelId);
         if (ch == null) return;
-        if (ch.TargetType == "master")
+        if (ch.TargetType == ChannelTargetType.Master)
             _audioService.ToggleMasterMute();
         else
             _audioService.ToggleProcessMute(ch.Target);
@@ -403,6 +301,7 @@ public class DeejOrchestrator : IDisposable
 
     public ConfigService GetConfigService() => _configService;
     public bool GetConnectionStatus() => _serialService.IsConnected;
+
     public List<ChannelState> GetAllChannelStates()
     {
         return _configService.Config.Channels
@@ -412,7 +311,7 @@ public class DeejOrchestrator : IDisposable
 
     public void Dispose()
     {
-        lock (_potLock)
+        lock (_potFlushLock)
         {
             foreach (var cts in _potFlushTokens.Values)
             {
@@ -422,10 +321,15 @@ public class DeejOrchestrator : IDisposable
             _potFlushTokens.Clear();
         }
 
-        StopAsync().Wait();
-        _osdService.Dispose();
+        // Stop the LED poller (and let it push a final "Off" to the device) *before* tearing
+        // down the serial link — the other way round, the link is already gone and the Off
+        // sends are no-ops, so the device is left showing whatever it last displayed.
         _ledController.Dispose();
+
+        // Safe to block here: every await inside SerialService's run loop is
+        // ConfigureAwait(false), so this can't deadlock even when called from the UI thread.
         _serialService.Dispose();
+        _osdService.Dispose();
         _audioService.Dispose();
     }
 }
