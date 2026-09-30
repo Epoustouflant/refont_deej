@@ -114,6 +114,27 @@
                         <TextBlock Text="Slot index" Classes="fieldLabel"/>
                         <TextBox Text="{Binding Slot}" Classes="mono" Margin="0,0,0,14"/>
 
+                        <!-- Encoder step (only meaningful for encoder input) -->
+                        <StackPanel IsVisible="{Binding IsEncoder}" Margin="0,0,0,14">
+                            <TextBlock Text="Step per tick (%)" Classes="fieldLabel"/>
+                            <TextBox Text="{Binding Step}" Classes="mono"/>
+                        </StackPanel>
+
+                        <!-- Pot invert (only meaningful for pot input) -->
+                        <StackPanel IsVisible="{Binding IsPot}" Margin="0,0,0,14">
+                            <CheckBox Theme="{StaticResource MiniCheck}" Content="Invert sweep direction"
+                                      IsChecked="{Binding Invert}"/>
+                        </StackPanel>
+
+                        <!-- LED mode -->
+                        <TextBlock Text="LED lights up when" Classes="fieldLabel"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <RadioButton GroupName="LedMode" Content="Session active" Theme="{StaticResource SegRadio}"
+                                         IsChecked="{Binding LedMode, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=session}"/>
+                            <RadioButton GroupName="LedMode" Content="Process running" Theme="{StaticResource SegRadio}" Margin="4,0,0,0"
+                                         IsChecked="{Binding LedMode, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=process}"/>
+                        </StackPanel>
+
                         <!-- Target type -->
                         <TextBlock Text="Controls" Classes="fieldLabel"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
