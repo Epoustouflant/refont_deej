@@ -29,6 +29,7 @@ public class DeejOrchestrator : IDisposable
         _osdService = osdService;
         _ledController = new LedController(_serialService, _audioService, _configService.Config.Channels);
         _osdService.UpdateConfig(_configService.Config.Osd);
+        _audioService.SetMappedProcesses(AudioStateHelper.MappedProcessNames(_configService.Config.Channels));
 
         SetupEventHandlers();
     }
@@ -193,9 +194,7 @@ public class DeejOrchestrator : IDisposable
         }
         else
         {
-            currentVolume = channel.TargetType == ChannelTargetType.Master
-                ? _audioService.GetMasterVolume()
-                : _audioService.GetProcessVolume(channel.Target);
+            currentVolume = GetVolume(channel);
             DebugLog?.Invoke($"BASE E channel={e.ChannelId} source=audio value={currentVolume:F3}");
         }
 
@@ -214,10 +213,7 @@ public class DeejOrchestrator : IDisposable
         var channel = FindChannel(e.ChannelId);
         if (channel == null) return;
 
-        if (channel.TargetType == ChannelTargetType.Master)
-            _audioService.ToggleMasterMute();
-        else
-            _audioService.ToggleProcessMute(channel.Target);
+        ToggleMute(channel);
 
         var state = _audioService.GetChannelState(channel);
         _osdService.ShowVolumeChange(state);
@@ -226,13 +222,38 @@ public class DeejOrchestrator : IDisposable
     private Channel? FindChannel(int channelId)
         => _configService.Config.Channels.FirstOrDefault(c => c.Id == channelId);
 
+    // ── Target-type dispatch (master / process / others) ─────────────────
+    private float GetVolume(Channel channel) => channel.TargetType switch
+    {
+        ChannelTargetType.Master => _audioService.GetMasterVolume(),
+        ChannelTargetType.Others => _audioService.GetOthersVolume(),
+        _ => _audioService.GetProcessVolume(channel.Target),
+    };
+
+    private void SetVolume(Channel channel, float volume)
+    {
+        switch (channel.TargetType)
+        {
+            case ChannelTargetType.Master: _audioService.SetMasterVolume(volume); break;
+            case ChannelTargetType.Others: _audioService.SetOthersVolume(volume); break;
+            default: _audioService.SetProcessVolume(channel.Target, volume); break;
+        }
+    }
+
+    private void ToggleMute(Channel channel)
+    {
+        switch (channel.TargetType)
+        {
+            case ChannelTargetType.Master: _audioService.ToggleMasterMute(); break;
+            case ChannelTargetType.Others: _audioService.ToggleOthersMute(); break;
+            default: _audioService.ToggleProcessMute(channel.Target); break;
+        }
+    }
+
     private void ApplyVolumeChange(Channel channel, float volume)
     {
         var clamped = Math.Clamp(volume, 0f, 1f);
-        if (channel.TargetType == ChannelTargetType.Master)
-            _audioService.SetMasterVolume(clamped);
-        else
-            _audioService.SetProcessVolume(channel.Target, clamped);
+        SetVolume(channel, clamped);
 
         var state = _audioService.GetChannelState(channel);
         DebugLog?.Invoke(
@@ -276,6 +297,7 @@ public class DeejOrchestrator : IDisposable
     private void OnConfigLoaded(DeejConfig config)
     {
         _osdService.UpdateConfig(config.Osd);
+        _audioService.SetMappedProcesses(AudioStateHelper.MappedProcessNames(config.Channels));
         _ledController.UpdateChannels(config.Channels);
     }
 
@@ -291,10 +313,7 @@ public class DeejOrchestrator : IDisposable
     {
         var ch = FindChannel(channelId);
         if (ch == null) return;
-        if (ch.TargetType == ChannelTargetType.Master)
-            _audioService.ToggleMasterMute();
-        else
-            _audioService.ToggleProcessMute(ch.Target);
+        ToggleMute(ch);
         var state = _audioService.GetChannelState(ch);
         _osdService.ShowVolumeChange(state);
     }

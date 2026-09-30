@@ -169,4 +169,16 @@ public class ConfigServiceTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => svc.UpdateConfig(invalid));
     }
+
+    [Fact]
+    public void UpdateConfig_OthersChannelWithNoTarget_IsAccepted()
+    {
+        var svc = NewService();
+        var next = svc.Config.Clone();
+        next.Channels = [new Channel { Id = 0, Name = "Others", TargetType = ChannelTargetType.Others, Target = "" }];
+
+        svc.UpdateConfig(next);
+
+        Assert.Equal(ChannelTargetType.Others, svc.Config.Channels.Single().TargetType);
+    }
 }

@@ -42,4 +42,32 @@ public class AudioStateHelperTests
     {
         Assert.Equal(expected, AudioStateHelper.NormalizeProcessName(input!));
     }
+
+    [Fact]
+    public void MappedProcessNames_KeepsOnlyNormalizedProcessTargets()
+    {
+        var channels = new List<Channel>
+        {
+            new() { Id = 1, TargetType = ChannelTargetType.Master, Target = "" },
+            new() { Id = 2, TargetType = ChannelTargetType.Process, Target = "brave" },
+            new() { Id = 3, TargetType = ChannelTargetType.Process, Target = " Discord.exe " },
+            new() { Id = 4, TargetType = ChannelTargetType.Others, Target = "ignored" },
+        };
+
+        var mapped = AudioStateHelper.MappedProcessNames(channels);
+
+        Assert.Equal(2, mapped.Count);
+        Assert.Contains("brave", mapped);
+        Assert.Contains("discord", mapped); // case-insensitive, .exe stripped
+        Assert.DoesNotContain("ignored", mapped);
+    }
+
+    [Fact]
+    public void DisplayTarget_UsesFriendlyLabelForOthers()
+    {
+        Assert.Equal(ChannelTargetType.OthersDisplayName,
+            AudioStateHelper.DisplayTarget(new Channel { TargetType = ChannelTargetType.Others }));
+        Assert.Equal("brave",
+            AudioStateHelper.DisplayTarget(new Channel { TargetType = ChannelTargetType.Process, Target = "brave" }));
+    }
 }

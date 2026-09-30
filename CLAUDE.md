@@ -109,7 +109,8 @@ manuellement. Le statut affiché (barre de statut) vient de `SerialService.Statu
   - Un ancien `config.json` trouvé à côté du binaire (`AppContext.BaseDirectory`) est migré une
     fois vers le nouvel emplacement s'il n'y a rien à la nouvelle destination.
 - `comPort` : `"COM4"` (Windows) ou `"/dev/ttyACM0"` (Linux). Défaut adapté à l'OS via `ConfigService.DefaultPort()`.
-- `input` : `"encoder"` ou `"pot"` · `targetType` : `"master"` ou `"process"` (voir `ChannelInput`/`ChannelTargetType` dans `Configuration.cs` — valeurs validées par `ConfigService`, pas juste des chaînes libres)
+- `input` : `"encoder"` ou `"pot"` · `targetType` : `"master"`, `"process"` ou `"others"` (voir `ChannelInput`/`ChannelTargetType` dans `Configuration.cs` — valeurs validées par `ConfigService`, pas juste des chaînes libres)
+- `targetType: "others"` = équivalent de `deej.unmapped` : pilote toutes les sessions audio dont le process n'est la `target` d'**aucun** canal `process` (le `target` est ignoré, laissé vide). L'ensemble des process « mappés » est poussé au backend via `IAudioService.SetMappedProcesses(AudioStateHelper.MappedProcessNames(...))` à chaque chargement/changement de config (`DeejOrchestrator`). En `ledMode: "process"`, la LED s'allume s'il existe au moins une session non mappée.
 - `invert` : inverse le sens du potentiomètre (n'affecte que l'input `pot`) · `step` : % par tick d'encodeur (doit être > 0, validé)
 - `ledMode` : `"session"` (LED si session audio active) ou `"process"` (LED si process tourne)
 - La config est **par machine** (un seul `config.json`, recréé au défaut si absent).

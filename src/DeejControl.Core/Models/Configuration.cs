@@ -31,8 +31,8 @@ public class Channel
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
-    public string TargetType { get; set; } = "process"; // "process" or "master"
-    public string Target { get; set; } = ""; // process name or empty for master
+    public string TargetType { get; set; } = "process"; // "process", "master" or "others"
+    public string Target { get; set; } = ""; // process name, empty for master/others
     public string Input { get; set; } = "encoder"; // "encoder" or "pot"
     public bool Invert { get; set; } = false; // invert input direction (useful for potentiometers)
     public int Step { get; set; } = 2; // for encoders
@@ -74,8 +74,13 @@ public static class ChannelTargetType
 {
     public const string Master = "master";
     public const string Process = "process";
+    /// <summary>Every app that no <see cref="Process"/> channel targets (deej's "deej.unmapped").</summary>
+    public const string Others = "others";
 
-    public static readonly IReadOnlyList<string> All = new[] { Master, Process };
+    /// <summary>What the UI/OSD shows as the target of an <see cref="Others"/> channel.</summary>
+    public const string OthersDisplayName = "Other apps";
+
+    public static readonly IReadOnlyList<string> All = new[] { Master, Process, Others };
     public static bool IsValid(string? value) => All.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
 }
 

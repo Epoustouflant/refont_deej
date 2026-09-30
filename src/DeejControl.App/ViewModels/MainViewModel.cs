@@ -495,7 +495,7 @@ public class ChannelEditViewModel : INotifyPropertyChanged
     public int    Slot       { get => _slot;       set => SetProperty(ref _slot, value); }
     public string Name       { get => _name;       set => SetProperty(ref _name, value); }
     public string Input      { get => _input;      set { SetProperty(ref _input, value); OnPropertyChanged(nameof(IsEncoder)); OnPropertyChanged(nameof(IsPot)); } }
-    public string TargetType { get => _targetType; set { SetProperty(ref _targetType, value); OnPropertyChanged(nameof(IsMaster)); OnPropertyChanged(nameof(IsProcess)); } }
+    public string TargetType { get => _targetType; set { SetProperty(ref _targetType, value); OnPropertyChanged(nameof(IsMaster)); OnPropertyChanged(nameof(IsProcess)); OnPropertyChanged(nameof(IsOthers)); } }
     public string Target     { get => _target;     set => SetProperty(ref _target, value); }
     public bool   Invert     { get => _invert;     set => SetProperty(ref _invert, value); }
     public int    Step       { get => _step;       set => SetProperty(ref _step, value); }
@@ -503,6 +503,7 @@ public class ChannelEditViewModel : INotifyPropertyChanged
 
     public bool IsMaster  => TargetType == ChannelTargetType.Master;
     public bool IsProcess => TargetType == ChannelTargetType.Process;
+    public bool IsOthers  => TargetType == ChannelTargetType.Others;
     public bool IsEncoder => Input == ChannelInput.Encoder;
     public bool IsPot     => Input == ChannelInput.Pot;
 
@@ -535,7 +536,7 @@ public class ChannelEditViewModel : INotifyPropertyChanged
         Name       = Name,
         Input      = Input,
         TargetType = TargetType,
-        Target     = IsMaster ? "" : Target,
+        Target     = IsProcess ? Target : "",
         Invert     = Invert,
         Step       = Step,
         LedMode    = LedMode,

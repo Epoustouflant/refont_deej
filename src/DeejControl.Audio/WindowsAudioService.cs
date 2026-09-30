@@ -31,6 +31,9 @@ public class WindowsAudioService : IAudioService
     private SessionSnapshot? _snapshot;
     private DateTime _snapshotAt = DateTime.MinValue;
 
+    // Swapped as a whole on config change, never mutated → safe to read without the lock.
+    private volatile IReadOnlySet<string> _mappedProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
     private sealed class SessionSnapshot
     {
         public SessionSnapshot(List<(AudioSessionControl Session, string ProcessName)> entries) => Entries = entries;
@@ -136,51 +139,12 @@ public class WindowsAudioService : IAudioService
     // ── Per-process (sessions) ────────────────────────────────────────────
     public float GetProcessVolume(string processName)
     {
-        lock (_lockObject)
-        {
-            try
-            {
-                var sessions = GetSessionsForProcessLocked(processName);
-                if (sessions.Count == 0) return 0f;
-
-                // Browsers can expose multiple sessions with different per-session volumes.
-                // Use the highest session volume to avoid reporting 0 from an unrelated sub-session.
-                var volumes = sessions.Where(s => s.SimpleAudioVolume != null).Select(s => s.SimpleAudioVolume.Volume).ToList();
-                return volumes.Count == 0 ? 0f : volumes.Max();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error getting process volume for '{processName}': {ex.Message}");
-                return 0f;
-            }
-        }
+        lock (_lockObject) return GetVolumeLocked(GetSessionsForProcessLocked(processName), processName);
     }
 
     public void SetProcessVolume(string processName, float volume)
     {
-        lock (_lockObject)
-        {
-            var clampedVolume = Math.Clamp(volume, 0f, 1f);
-            try
-            {
-                foreach (var session in GetSessionsForProcessLocked(processName))
-                {
-                    try
-                    {
-                        if (session.SimpleAudioVolume != null)
-                            session.SimpleAudioVolume.Volume = clampedVolume;
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"Error setting volume for session: {ex.Message}");
-                    }
-                }
-            }
-            finally
-            {
-                InvalidateSnapshotLocked(); // the very next read (LED/OSD) must see the new value
-            }
-        }
+        lock (_lockObject) SetVolumeLocked(GetSessionsForProcessLocked(processName), volume);
     }
 
     public bool GetProcessMute(string processName)
@@ -189,11 +153,7 @@ public class WindowsAudioService : IAudioService
         {
             try
             {
-                var sessions = GetSessionsForProcessLocked(processName);
-                if (sessions.Count == 0) return false;
-
-                var muteStates = sessions.Where(s => s.SimpleAudioVolume != null).Select(s => s.SimpleAudioVolume.Mute).ToList();
-                return muteStates.Count > 0 && muteStates.All(m => m);
+                return IsMutedLocked(GetSessionsForProcessLocked(processName));
             }
             catch (Exception ex)
             {
@@ -205,46 +165,89 @@ public class WindowsAudioService : IAudioService
 
     public void SetProcessMute(string processName, bool mute)
     {
-        lock (_lockObject)
-        {
-            try
-            {
-                foreach (var session in GetSessionsForProcessLocked(processName))
-                {
-                    try
-                    {
-                        if (session.SimpleAudioVolume != null)
-                            session.SimpleAudioVolume.Mute = mute;
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"Error setting mute for session: {ex.Message}");
-                    }
-                }
-            }
-            finally
-            {
-                InvalidateSnapshotLocked();
-            }
-        }
+        lock (_lockObject) SetMuteLocked(GetSessionsForProcessLocked(processName), mute);
     }
 
     public void ToggleProcessMute(string processName)
     {
-        lock (_lockObject)
-        {
-            var sessions = GetSessionsForProcessLocked(processName);
-            var currentlyMuted = sessions.Count > 0 &&
-                sessions.Where(s => s.SimpleAudioVolume != null).All(s => s.SimpleAudioVolume.Mute);
-            SetProcessMuteLocked(processName, !currentlyMuted);
-        }
+        lock (_lockObject) ToggleMuteLocked(GetSessionsForProcessLocked(processName));
     }
 
-    private void SetProcessMuteLocked(string processName, bool mute)
+    // ── "Others" (every session no process channel claims) ─────────────
+    public void SetMappedProcesses(IReadOnlySet<string> processNames)
+    {
+        _mappedProcesses = processNames;
+    }
+
+    public float GetOthersVolume()
+    {
+        lock (_lockObject) return GetVolumeLocked(GetUnmappedSessionsLocked(), "others");
+    }
+
+    public void SetOthersVolume(float volume)
+    {
+        lock (_lockObject) SetVolumeLocked(GetUnmappedSessionsLocked(), volume);
+    }
+
+    public void ToggleOthersMute()
+    {
+        lock (_lockObject) ToggleMuteLocked(GetUnmappedSessionsLocked());
+    }
+
+    // ── Session-list helpers (must only be called while holding _lockObject) ─
+    private static float GetVolumeLocked(List<AudioSessionControl> sessions, string label)
     {
         try
         {
-            foreach (var session in GetSessionsForProcessLocked(processName))
+            // Browsers can expose multiple sessions with different per-session volumes.
+            // Use the highest session volume to avoid reporting 0 from an unrelated sub-session.
+            return sessions.Where(s => s.SimpleAudioVolume != null)
+                           .Select(s => s.SimpleAudioVolume.Volume)
+                           .DefaultIfEmpty(0f).Max();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error getting volume for '{label}': {ex.Message}");
+            return 0f;
+        }
+    }
+
+    private void SetVolumeLocked(List<AudioSessionControl> sessions, float volume)
+    {
+        var clampedVolume = Math.Clamp(volume, 0f, 1f);
+        try
+        {
+            foreach (var session in sessions)
+            {
+                try
+                {
+                    if (session.SimpleAudioVolume != null)
+                        session.SimpleAudioVolume.Volume = clampedVolume;
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error setting volume for session: {ex.Message}");
+                }
+            }
+        }
+        finally
+        {
+            InvalidateSnapshotLocked(); // the very next read (LED/OSD) must see the new value
+        }
+    }
+
+    private static bool IsMutedLocked(List<AudioSessionControl> sessions)
+        => sessions.Count > 0 &&
+           sessions.Where(s => s.SimpleAudioVolume != null).All(s => s.SimpleAudioVolume.Mute);
+
+    private void ToggleMuteLocked(List<AudioSessionControl> sessions)
+        => SetMuteLocked(sessions, !IsMutedLocked(sessions));
+
+    private void SetMuteLocked(List<AudioSessionControl> sessions, bool mute)
+    {
+        try
+        {
+            foreach (var session in sessions)
             {
                 try
                 {
@@ -291,7 +294,7 @@ public class WindowsAudioService : IAudioService
             {
                 ChannelId = channel.Id,
                 Name = channel.Name,
-                Target = channel.Target,
+                Target = AudioStateHelper.DisplayTarget(channel),
                 Input = channel.Input
             };
 
@@ -303,20 +306,17 @@ public class WindowsAudioService : IAudioService
             }
             else
             {
-                var sessions = GetSessionsForProcessLocked(channel.Target);
+                var isOthers = channel.TargetType == ChannelTargetType.Others;
+                var sessions = isOthers ? GetUnmappedSessionsLocked() : GetSessionsForProcessLocked(channel.Target);
 
-                state.Volume = sessions.Count == 0 ? 0f :
-                    sessions.Where(s => s.SimpleAudioVolume != null)
-                            .Select(s => s.SimpleAudioVolume.Volume)
-                            .DefaultIfEmpty(0f).Max() * 100f;
+                state.Volume = GetVolumeLocked(sessions, channel.Name) * 100f;
+                state.IsMuted = IsMutedLocked(sessions);
 
-                state.IsMuted = sessions.Count > 0 &&
-                    sessions.Where(s => s.SimpleAudioVolume != null)
-                            .All(s => s.SimpleAudioVolume.Mute);
-
+                // "Process running" has no single process to look for on an "others" channel:
+                // there, having any unmapped session at all counts as running.
                 state.IsActive = channel.LedMode == ChannelLedMode.Session
                     ? sessions.Any(s => s.State == AudioSessionState.AudioSessionStateActive)
-                    : ProcessIsRunning(channel.Target);
+                    : isOthers ? sessions.Count > 0 : ProcessIsRunning(channel.Target);
             }
 
             state.Volume = AudioStateHelper.SnapVolumeForDisplay(state.Volume);
@@ -373,6 +373,15 @@ public class WindowsAudioService : IAudioService
 
         return GetSnapshotLocked().Entries
             .Where(e => string.Equals(e.ProcessName, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Session)
+            .ToList();
+    }
+
+    private List<AudioSessionControl> GetUnmappedSessionsLocked()
+    {
+        var mapped = _mappedProcesses;
+        return GetSnapshotLocked().Entries
+            .Where(e => !mapped.Contains(e.ProcessName))
             .Select(e => e.Session)
             .ToList();
     }

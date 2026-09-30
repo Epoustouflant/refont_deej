@@ -40,4 +40,19 @@ public static class AudioStateHelper
             normalized = normalized[..^4];
         return normalized;
     }
+
+    /// <summary>
+    /// Normalized targets of every "process" channel — i.e. the apps an "others" channel
+    /// must leave alone. Master/others channels don't claim any app.
+    /// </summary>
+    public static IReadOnlySet<string> MappedProcessNames(IEnumerable<Channel> channels)
+        => channels
+            .Where(c => c.TargetType == ChannelTargetType.Process)
+            .Select(c => NormalizeProcessName(c.Target))
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Target label shown by the UI/OSD (empty for master, which the views label themselves).</summary>
+    public static string DisplayTarget(Channel channel)
+        => channel.TargetType == ChannelTargetType.Others ? ChannelTargetType.OthersDisplayName : channel.Target;
 }
