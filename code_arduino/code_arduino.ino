@@ -30,14 +30,19 @@ struct ChannelLedMap {
   uint16_t ledIndex;
 };
 
-const long BAUD_RATE = 9600;
+// 115200 (not 9600): at 9600 baud, Serial.println blocks for ~9ms per "P;id;val" message once
+// the TX buffer fills, and with 4 pots changing in the same 20ms poll tick that can add up to
+// more time than the poll interval itself — starving pollEncoders()/handleSerialRx() for the
+// duration. 115200 shrinks that same burst to ~1ms. Must match DeejControl's config.json baudRate.
+const long BAUD_RATE = 115200;
 
 // -------- Inputs mapping --------
 const PotConfig POTS[] = {
   // {pin, channelId}
-  {A0, 1}
-  // ,{A1, 3}
-  // ,{A2, 4}
+  {A0, 1},
+  {A1, 2},
+  {A2, 3},
+  {A3, 4}
 };
 
 const EncoderConfig ENCODERS[] = {
@@ -58,10 +63,14 @@ const uint8_t LED_BRIGHTNESS = 80; // 0..255
 Adafruit_NeoPixel strip(LED_COUNT, LED_DATA_PIN, NEO_GRB + NEO_KHZ800);
 
 const ChannelLedMap CHANNEL_LED_MAP[] = {
-  // {channelId, pixelIndex}
+  // {channelId, pixelIndex} — only channels 0/1 have an LED wired up so far.
+  // Pots 2-4 (added above) work fine without an entry here; add one per pot
+  // if you wire more pixels (LED_COUNT=8 leaves room for it).
   {0, 0},
   {1, 1}
   // ,{2, 2}
+  // ,{3, 3}
+  // ,{4, 4}
 };
 const uint8_t CHANNEL_LED_MAP_COUNT = sizeof(CHANNEL_LED_MAP) / sizeof(CHANNEL_LED_MAP[0]);
 
