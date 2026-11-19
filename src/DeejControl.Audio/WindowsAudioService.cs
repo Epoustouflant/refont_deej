@@ -3,6 +3,8 @@ using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using DeejControl.Models;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace DeejControl.Services;
 
@@ -19,6 +21,12 @@ namespace DeejControl.Services;
 /// instead of forcing a full device + session re-enumeration on every single call: this backend
 /// is polled at 10 Hz per channel by the LED controller plus ~2 Hz by the UI, and each
 /// enumeration re-resolves every session's owning process name.
+///
+/// Store (MSIX) apps can spread their audio over several processes of the same package — e.g.
+/// Apple Music opens one session for AppleMusic.exe and plays the actual sound through
+/// AMPLibraryAgent.exe. The Windows mixer shows both as "Apple Music", so a process target also
+/// covers every session whose process belongs to the same package as the target process (see
+/// <see cref="GetSessionsForProcessLocked"/>); "others" excludes those sessions accordingly.
 /// </summary>
 public class WindowsAudioService : IAudioService
 {
@@ -36,9 +44,16 @@ public class WindowsAudioService : IAudioService
 
     private sealed class SessionSnapshot
     {
-        public SessionSnapshot(List<(AudioSessionControl Session, string ProcessName)> entries) => Entries = entries;
-        public List<(AudioSessionControl Session, string ProcessName)> Entries { get; }
+        public SessionSnapshot(List<SessionEntry> entries) => Entries = entries;
+        public List<SessionEntry> Entries { get; }
+
+        /// <summary>Package family of each target looked up during this snapshot's lifetime
+        /// (null = not a packaged app / not running), so the lookup isn't repeated at 10 Hz.</summary>
+        public Dictionary<string, string?> PackageByTarget { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <param name="Package">MSIX package family name of the owning process, null for a classic Win32 app.</param>
+    private sealed record SessionEntry(AudioSessionControl Session, string ProcessName, string? Package);
 
     public void Initialize()
     {
@@ -319,7 +334,7 @@ public class WindowsAudioService : IAudioService
                     : isOthers ? sessions.Count > 0 : ProcessIsRunning(channel.Target);
             }
 
-            state.Volume = AudioStateHelper.SnapVolumeForDisplay(state.Volume);
+            state.Volume = AudioStateHelper.RoundVolumeForDisplay(state.Volume);
             state.LedState = AudioStateHelper.ComputeLedState(state.IsActive, state.IsMuted);
             return state;
         }
@@ -334,7 +349,7 @@ public class WindowsAudioService : IAudioService
 
         EnsureDefaultDeviceLocked(forceRefresh: true);
 
-        var entries = new List<(AudioSessionControl, string)>();
+        var entries = new List<SessionEntry>();
         var sessions = _defaultDevice?.AudioSessionManager?.Sessions;
         if (sessions != null)
         {
@@ -349,7 +364,7 @@ public class WindowsAudioService : IAudioService
                 try
                 {
                     var name = Process.GetProcessById((int)processId).ProcessName;
-                    entries.Add((session, name));
+                    entries.Add(new SessionEntry(session, name, GetPackageFamily(processId)));
                 }
                 catch
                 {
@@ -365,14 +380,19 @@ public class WindowsAudioService : IAudioService
 
     private void InvalidateSnapshotLocked() => _snapshotAt = DateTime.MinValue;
 
+    /// <summary>Sessions of the target process, plus those of any process from the same MSIX
+    /// package (see the class comment).</summary>
     private List<AudioSessionControl> GetSessionsForProcessLocked(string processName)
     {
         var normalizedTarget = AudioStateHelper.NormalizeProcessName(processName);
         if (string.IsNullOrWhiteSpace(normalizedTarget))
             return new List<AudioSessionControl>();
 
-        return GetSnapshotLocked().Entries
-            .Where(e => string.Equals(e.ProcessName, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+        var snapshot = GetSnapshotLocked();
+        var package = GetTargetPackageLocked(snapshot, normalizedTarget);
+        return snapshot.Entries
+            .Where(e => string.Equals(e.ProcessName, normalizedTarget, StringComparison.OrdinalIgnoreCase)
+                        || (package != null && string.Equals(e.Package, package, StringComparison.OrdinalIgnoreCase)))
             .Select(e => e.Session)
             .ToList();
     }
@@ -380,10 +400,78 @@ public class WindowsAudioService : IAudioService
     private List<AudioSessionControl> GetUnmappedSessionsLocked()
     {
         var mapped = _mappedProcesses;
-        return GetSnapshotLocked().Entries
-            .Where(e => !mapped.Contains(e.ProcessName))
+        var snapshot = GetSnapshotLocked();
+        var mappedPackages = mapped
+            .Select(m => GetTargetPackageLocked(snapshot, m))
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return snapshot.Entries
+            .Where(e => !mapped.Contains(e.ProcessName) && (e.Package == null || !mappedPackages.Contains(e.Package)))
             .Select(e => e.Session)
             .ToList();
+    }
+
+    /// <summary>Package family of the (normalized) target process: taken from its own audio
+    /// session when it has one, otherwise from the running process — a packaged app's main
+    /// process doesn't necessarily own a session (only its helper might).</summary>
+    private static string? GetTargetPackageLocked(SessionSnapshot snapshot, string normalizedTarget)
+    {
+        if (snapshot.PackageByTarget.TryGetValue(normalizedTarget, out var cached))
+            return cached;
+
+        var package = snapshot.Entries
+            .FirstOrDefault(e => string.Equals(e.ProcessName, normalizedTarget, StringComparison.OrdinalIgnoreCase))?.Package;
+
+        if (package == null)
+        {
+            try
+            {
+                foreach (var process in Process.GetProcessesByName(normalizedTarget))
+                {
+                    using (process)
+                        package ??= GetPackageFamily((uint)process.Id);
+                }
+            }
+            catch { /* process list unavailable: treat as unpackaged */ }
+        }
+
+        snapshot.PackageByTarget[normalizedTarget] = package;
+        return package;
+    }
+
+    // ── MSIX package lookup ──────────────────────────────────────────────
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const int ErrorInsufficientBuffer = 122;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFamilyName(IntPtr process, ref uint length, StringBuilder? name);
+
+    /// <summary>MSIX package family name of a process, or null for a classic (unpackaged) app or
+    /// a process we can't open (e.g. elevated).</summary>
+    private static string? GetPackageFamily(uint processId)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            uint length = 0;
+            if (GetPackageFamilyName(handle, ref length, null) != ErrorInsufficientBuffer || length == 0)
+                return null; // APPMODEL_ERROR_NO_PACKAGE for unpackaged apps
+
+            var name = new StringBuilder((int)length);
+            return GetPackageFamilyName(handle, ref length, name) == 0 ? name.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     private static bool ProcessIsRunning(string processName)

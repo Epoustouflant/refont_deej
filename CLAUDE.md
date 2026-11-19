@@ -49,7 +49,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.Core/Services/PotSmoother.cs` | Jitter/rate-limit potentiomètre — classe pure (aucun timer, aucun accès audio), testée unitairement dans `DeejControl.Core.Tests` |
 | `src/DeejControl.Core/Services/EncoderVolumeTracker.cs` | Cache volume encodeur (fenêtre 250 ms) — classe pure, testée unitairement |
 | `src/DeejControl.Core/Services/IAudioService.cs` | Contrat audio (les 2 backends l'implémentent) |
-| `src/DeejControl.Core/Services/AudioStateHelper.cs` | Règles partagées (snap volume, couleur LED) → comportement identique Win/Linux |
+| `src/DeejControl.Core/Services/AudioStateHelper.cs` | Règles partagées (arrondi du volume affiché à l'entier comme le mélangeur Windows — jamais de snap 0/100, couleur LED) → comportement identique Win/Linux |
 | `src/DeejControl.Core/Services/SerialService.cs` | Boucle série avec reconnexion automatique (retry toutes les 3 s si le port est absent/perdu) ; parsing messages |
 | `src/DeejControl.Core/Services/LedController.cs` | Polling LEDs 10 Hz (timer cross-platform) |
 | `src/DeejControl.Core/Services/ConfigService.cs` | Charge/sauve `config.json` (JSON camelCase, case-insensitive) dans un dossier par utilisateur, avec migration depuis l'ancien emplacement (voir section Configuration) |
@@ -68,6 +68,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `scripts/install-linux.sh` | Build + installation utilisateur Linux (menu + autostart `--minimized`), `--uninstall` |
 | `src/DeejControl.App/Converters/Converters.cs` | Converters Avalonia (bool, string-eq, direction→brush…) |
 | `code_arduino/code_arduino.ino` | Firmware Arduino |
+| `code_arduino_3encodeurs/code_arduino_3encodeurs.ino` | Variante firmware : 3 encodeurs (CLK/DT/SW = D2-D4, D5-D7, D8-D10 → canaux 0/1/2), sans pot, LEDs WS2812B optionnelles sur D11 (`USE_LEDS`), décodage quadrature par machine à états, demi-pas par défaut (`HALF_STEP` : si le volume ne bouge qu'un cran sur deux, ou deux fois par cran, c'est ce réglage) |
 | `scripts/publish-windows.ps1` / `publish-linux.ps1` | Publication self-contained par OS |
 | `scripts/run-linux.sh` | Lanceur Linux (vérifs `pactl` + groupe `dialout`) |
 
@@ -147,7 +148,7 @@ Règle centralisée dans `AudioStateHelper.ComputeLedState` (identique Win/Linux
 
 ## Mapping process → audio (différence Win/Linux)
 
-- **Windows** : match par nom de process via le PID de la session WASAPI.
+- **Windows** : match par nom de process via le PID de la session WASAPI. Les apps Store (MSIX) peuvent répartir leur son sur plusieurs process du même package (ex. Apple Music : `AppleMusic.exe` + `AMPLibraryAgent.exe`, qui joue le vrai son ; le mélangeur Windows affiche les deux comme « Apple Music ») : une `target` couvre donc aussi toutes les sessions des process du **même package family** (`GetPackageFamilyName`), et `others` les exclut de la même façon.
 - **Linux** : match les *sink-inputs* PulseAudio par `application.process.binary`, `application.name`, ou le `comm` du PID (`/proc/<pid>/comm`). `pactl` est lancé avec `LC_ALL=C` pour des libellés non traduits.
 
 Les noms de `target` peuvent différer entre OS (ex. `chrome` vs `chromium`) → c'est une donnée de config par machine.
