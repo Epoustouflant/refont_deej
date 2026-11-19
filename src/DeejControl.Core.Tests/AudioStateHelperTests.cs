@@ -7,18 +7,19 @@ public class AudioStateHelperTests
 {
     [Theory]
     [InlineData(0f, 0f)]
-    [InlineData(1.5f, 0f)]
-    [InlineData(2f, 0f)]      // boundary: snaps to 0
-    [InlineData(2.1f, 2.1f)]  // just above the snap zone: passed through
+    [InlineData(1f, 1f)]        // low volumes are shown as-is, never snapped to 0
+    [InlineData(2f, 2f)]        // one encoder tick at step 2 (the reported bug: was shown 0%)
+    [InlineData(2.0000002f, 2f)] // float noise from scalar*100
+    [InlineData(1.4f, 1f)]
+    [InlineData(1.5f, 2f)]      // midpoint rounds away from zero
     [InlineData(50f, 50f)]
-    [InlineData(98.9f, 98.9f)]
-    [InlineData(99f, 100f)]   // boundary: snaps to 100
-    [InlineData(100f, 100f)]
-    [InlineData(-10f, 0f)]    // out of range, clamped first
-    [InlineData(150f, 100f)]  // out of range, clamped first
-    public void SnapVolumeForDisplay_SnapsNearEndpointsAndClamps(float input, float expected)
+    [InlineData(99f, 99f)]
+    [InlineData(99.6f, 100f)]
+    [InlineData(-10f, 0f)]      // out of range, clamped first
+    [InlineData(150f, 100f)]    // out of range, clamped first
+    public void RoundVolumeForDisplay_RoundsToWholePercentAndClamps(float input, float expected)
     {
-        Assert.Equal(expected, AudioStateHelper.SnapVolumeForDisplay(input), precision: 3);
+        Assert.Equal(expected, AudioStateHelper.RoundVolumeForDisplay(input), precision: 3);
     }
 
     [Theory]

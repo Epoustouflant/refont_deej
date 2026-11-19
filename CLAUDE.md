@@ -49,7 +49,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.Core/Services/PotSmoother.cs` | Jitter/rate-limit potentiomètre — classe pure (aucun timer, aucun accès audio), testée unitairement dans `DeejControl.Core.Tests` |
 | `src/DeejControl.Core/Services/EncoderVolumeTracker.cs` | Cache volume encodeur (fenêtre 250 ms) — classe pure, testée unitairement |
 | `src/DeejControl.Core/Services/IAudioService.cs` | Contrat audio (les 2 backends l'implémentent) |
-| `src/DeejControl.Core/Services/AudioStateHelper.cs` | Règles partagées (snap volume, couleur LED) → comportement identique Win/Linux |
+| `src/DeejControl.Core/Services/AudioStateHelper.cs` | Règles partagées (arrondi du volume affiché à l'entier comme le mélangeur Windows — jamais de snap 0/100, couleur LED) → comportement identique Win/Linux |
 | `src/DeejControl.Core/Services/SerialService.cs` | Boucle série avec reconnexion automatique (retry toutes les 3 s si le port est absent/perdu) ; parsing messages |
 | `src/DeejControl.Core/Services/LedController.cs` | Polling LEDs 10 Hz (timer cross-platform) |
 | `src/DeejControl.Core/Services/ConfigService.cs` | Charge/sauve `config.json` (JSON camelCase, case-insensitive) dans un dossier par utilisateur, avec migration depuis l'ancien emplacement (voir section Configuration) |

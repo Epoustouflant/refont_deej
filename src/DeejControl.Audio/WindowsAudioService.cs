@@ -334,7 +334,7 @@ public class WindowsAudioService : IAudioService
                     : isOthers ? sessions.Count > 0 : ProcessIsRunning(channel.Target);
             }
 
-            state.Volume = AudioStateHelper.SnapVolumeForDisplay(state.Volume);
+            state.Volume = AudioStateHelper.RoundVolumeForDisplay(state.Volume);
             state.LedState = AudioStateHelper.ComputeLedState(state.IsActive, state.IsMuted);
             return state;
         }

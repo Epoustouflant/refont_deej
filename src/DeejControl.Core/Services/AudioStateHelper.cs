@@ -9,16 +9,13 @@ namespace DeejControl.Services;
 public static class AudioStateHelper
 {
     /// <summary>
-    /// Snap near-endpoint volumes so the UI shows a clean 0% / 100%.
-    /// Input and output are in percent (0-100).
+    /// Volume shown by the UI/OSD: clamped to 0-100 and rounded to a whole percent, exactly
+    /// like the Windows volume mixer does. Input and output are in percent (0-100).
+    /// Never snap ranges to 0/100 here: an encoder with step 2 sits at 2% after one tick, and
+    /// the old "≤2% → 0%" snap made the app show 0% while Windows (and the ear) said 2%.
     /// </summary>
-    public static float SnapVolumeForDisplay(float volumePercent)
-    {
-        var clamped = Math.Clamp(volumePercent, 0f, 100f);
-        if (clamped <= 2f) return 0f;
-        if (clamped >= 99f) return 100f;
-        return clamped;
-    }
+    public static float RoundVolumeForDisplay(float volumePercent)
+        => MathF.Round(Math.Clamp(volumePercent, 0f, 100f), MidpointRounding.AwayFromZero);
 
     /// <summary>
     /// LED color rule: Off when the target is inactive, Red when muted, Green otherwise.
