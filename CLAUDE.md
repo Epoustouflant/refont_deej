@@ -66,6 +66,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.App/Services/AvaloniaOsdService.cs` | Implémentation OSD (overlay bas-droite) |
 | `src/DeejControl.App/Converters/Converters.cs` | Converters Avalonia (bool, string-eq, direction→brush…) |
 | `code_arduino/code_arduino.ino` | Firmware Arduino |
+| `code_arduino_3encodeurs/code_arduino_3encodeurs.ino` | Variante firmware : 3 encodeurs (CLK/DT/SW = D2-D4, D5-D7, D8-D10 → canaux 0/1/2), sans pot, LEDs WS2812B optionnelles sur D11 (`USE_LEDS`), décodage quadrature par machine à états, demi-pas par défaut (`HALF_STEP` : si le volume ne bouge qu'un cran sur deux, ou deux fois par cran, c'est ce réglage) |
 | `scripts/publish-windows.ps1` / `publish-linux.ps1` | Publication self-contained par OS |
 | `scripts/run-linux.sh` | Lanceur Linux (vérifs `pactl` + groupe `dialout`) |
 
