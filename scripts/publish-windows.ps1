@@ -1,11 +1,30 @@
 # Publishes a self-contained Windows x64 build of deej·studio into dist/win-x64.
 # No .NET runtime needed on the target machine.
+#
+# dist/win-x64/DeejControl.exe is what the desktop shortcut (hence Windows search) and the
+# "Deej Autostart" scheduled task launch, so publishing here is what updates the app the user
+# actually runs. A running instance locks the exe, so it's stopped first and relaunched after.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $proj = Join-Path $root 'src/DeejControl.App/DeejControl.App.csproj'
 $out  = Join-Path $root 'dist/win-x64'
+$exe  = Join-Path $out 'DeejControl.exe'
+
+$running = Get-Process -Name DeejControl -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and ([IO.Path]::GetFullPath($_.Path) -eq [IO.Path]::GetFullPath($exe)) }
+if ($running) {
+    Write-Host "Stopping running DeejControl (pid $($running.Id -join ', '))..."
+    $running | Stop-Process -Force
+    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
 
 dotnet publish $proj -c Release -f net10.0-windows -r win-x64 --self-contained true -o $out
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)" }
 
 Write-Host ""
-Write-Host "Done -> $out\DeejControl.exe"
+Write-Host "Done -> $exe"
+
+if ($running) {
+    Write-Host "Relaunching DeejControl..."
+    Start-Process -FilePath $exe -WorkingDirectory $out
+}
