@@ -129,7 +129,7 @@ Règle centralisée dans `AudioStateHelper.ComputeLedState` (identique Win/Linux
 
 ## Mapping process → audio (différence Win/Linux)
 
-- **Windows** : match par nom de process via le PID de la session WASAPI.
+- **Windows** : match par nom de process via le PID de la session WASAPI. Les apps Store (MSIX) peuvent répartir leur son sur plusieurs process du même package (ex. Apple Music : `AppleMusic.exe` + `AMPLibraryAgent.exe`, qui joue le vrai son ; le mélangeur Windows affiche les deux comme « Apple Music ») : une `target` couvre donc aussi toutes les sessions des process du **même package family** (`GetPackageFamilyName`), et `others` les exclut de la même façon.
 - **Linux** : match les *sink-inputs* PulseAudio par `application.process.binary`, `application.name`, ou le `comm` du PID (`/proc/<pid>/comm`). `pactl` est lancé avec `LC_ALL=C` pour des libellés non traduits.
 
 Les noms de `target` peuvent différer entre OS (ex. `chrome` vs `chromium`) → c'est une donnée de config par machine.
