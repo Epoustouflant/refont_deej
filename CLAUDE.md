@@ -31,7 +31,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
         ┌───────────────────────┴───────────┐          ┌────────────┴───────────────┐
         │ DeejControl.Audio                  │          │ DeejControl.App (Avalonia)  │
         │  (net10.0 ; net10.0-windows)       │          │  AvaloniaOsdService         │
-        │  WindowsAudioService  #if WINDOWS  │          │  MainWindow + 4 Views       │
+        │  WindowsAudioService  #if WINDOWS  │          │  MainWindow + 3 Views       │
         │  PulseAudioService    (pactl)      │          │  MainViewModel, TrayIcon    │
         │  AudioServiceFactory.Create()      │          │  composition root (App.cs)  │
         └────────────────────────────────────┘          └─────────────────────────────┘
@@ -60,8 +60,10 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.Audio/PulseAudioService.cs` | Backend Linux via `pactl` (sink + sink-inputs). Le parsing de `list sink-inputs` est mis en cache ~300 ms et partagé entre canaux/lectures ; les écritures (`Set*`) recontactent toujours `pactl` en direct puis invalident le cache |
 | `src/DeejControl.Audio/AudioServiceFactory.cs` | Sélection runtime du backend |
 | `src/DeejControl.App/App.axaml(.cs)` | Design system + composition root + TrayIcon + close-to-tray |
-| `src/DeejControl.App/MainWindow.axaml` | Chrome custom (sans bordure OS), 4 onglets |
-| `src/DeejControl.App/Views/*.axaml` | MixerPage, ChannelsPage, ConnectionPage, MonitorPage, OsdWindow |
+| `src/DeejControl.App/MainWindow.axaml` | Chrome custom (sans bordure OS), en-tête + nav segmentée à 3 onglets (Mixer / Assignations / Appareil) |
+| `src/DeejControl.App/Views/*.axaml` | MixerPage (faders par canal ; déplaçables à la souris **pour les encodeurs seulement**, via `DeejOrchestrator.SetChannelVolume` qui met aussi à jour le cache encodeur ; verrouillé tant que `ChannelState.HasSession` est faux, c.-à-d. aucune session audio de la cible, indépendamment du `ledMode` — un pot n'a pas de fader interactif car sa position physique écraserait la valeur au prochain mouvement), AssignPage (éditeur de canaux + applis audio), DevicePage (connexion + moniteur série), OsdWindow. Thème sombre uniquement |
+| `src/DeejControl.App/Controls/DitherBackground.cs` | Illustration animée « 3D tramé » placée dans l'en-tête du Mixer, à droite du grand titre, le bas passant sous les cartes (portage du composant design `Fond 3D tramé`) : shader SkSL de ray-marching + tramage Bayer 8×8, rendu au 1/3 de la résolution sur GPU (rien si Skia n'a pas de contexte GPU), 30 fps, arrêté quand la fenêtre est cachée/réduite. SkiaSharp 2.88 = Skia m88 : pas de `atan(y,x)`, `smoothstep`, `reflect`, `step`, `mod` en SkSL → helpers locaux dans le shader |
+| `src/DeejControl.App/Assets/Fonts/` | Archivo, Archivo Expanded (titres), IBM Plex Mono — embarquées (OFL), référencées par `UiFont`/`HeadFont`/`MonoFont` |
 | `src/DeejControl.App/ViewModels/MainViewModel.cs` | MVVM (commandes, états, timer UI 500 ms) |
 | `src/DeejControl.App/Services/AvaloniaOsdService.cs` | Implémentation OSD (overlay bas-droite) ; ignore les appels avant `MarkUiReady()` |
 | `src/DeejControl.App/Services/SingleInstance.cs` | Instance unique par utilisateur (named pipe) ; un 2e lancement ré-affiche la fenêtre |
@@ -99,9 +101,9 @@ Le lien série est géré par une seule boucle dans `SerialService` qui **retent
 toutes les 3 s (`SerialService.ReconnectDelayMs`) si le port est absent ou si la connexion tombe
 (câble débranché, Arduino qui reboot…) — pas besoin de rappuyer sur Connect. `DeejOrchestrator`
 lance cette boucle automatiquement à la fin de `InitializeAsync()` avec le port/baud de la
-config : l'app se (re)connecte donc toute seule au démarrage. Les boutons Connect/Disconnect de
-l'onglet Connection ne font que (re)démarrer/arrêter cette boucle avec un port choisi
-manuellement. Le statut affiché (barre de statut) vient de `SerialService.StatusChanged`.
+config : l'app se (re)connecte donc toute seule au démarrage. Les boutons Reconnecter/Déconnecter de
+l'onglet Appareil ne font que (re)démarrer/arrêter cette boucle (Reconnecter enregistre d'abord le
+port/débit choisis dans la config). Le statut affiché (en-tête) vient de `SerialService.StatusChanged`.
 
 **Reset + resynchro à la connexion (Linux).** Le firmware n'envoie un pot que quand il bouge :
 sans reboot de la carte, l'app ignore la position des sliders jusqu'au premier mouvement. Sous
@@ -134,7 +136,7 @@ demande à `LedController.ResendAll()` de renvoyer toutes les LEDs (la carte vie
 - `ledMode` : `"session"` (LED si session audio active) ou `"process"` (LED si process tourne)
 - La config est **par machine** (un seul `config.json`, recréé au défaut si absent).
 - `ConfigService.UpdateConfig(newConfig)` clone puis valide *avant* de remplacer la config active : un appelant peut donc muter l'objet qu'il a passé après l'appel sans corrompre l'état, et un rollback en cas d'échec de validation restaure vraiment l'ancienne config (ce n'était pas le cas avant — voir `ConfigServiceTests`).
-- L'éditeur de canaux (`ChannelsPage`/`ChannelEditViewModel`) matche la ligne à sauvegarder/supprimer par un `EditorId` (`Guid` généré par ligne, préservé par `Clone()`), **jamais** par le `Slot` affiché : `Slot` est éditable par l'utilisateur, et surtout deux canaux fraîchement ajoutés partagent la même valeur par défaut tant qu'il n'a pas choisi — matcher dessus écrasait silencieusement la mauvaise ligne.
+- L'éditeur de canaux (`AssignPage`/`ChannelEditViewModel`) matche la ligne à sauvegarder/supprimer par un `EditorId` (`Guid` généré par ligne, préservé par `Clone()`), **jamais** par le `Slot` affiché : `Slot` est éditable par l'utilisateur, et surtout deux canaux fraîchement ajoutés partagent la même valeur par défaut tant qu'il n'a pas choisi — matcher dessus écrasait silencieusement la mauvaise ligne.
 
 ## Comportement des LEDs
 
@@ -181,7 +183,7 @@ scripts/install-linux.sh --uninstall
   dispatcher nul pour de bon) — `AvaloniaOsdService` ignore tout appel tant que `MarkUiReady()`
   n'a pas été appelé.
 - `PublishReadyToRun` est activé dans `DeejControl.App.csproj` (moins de JIT au démarrage).
-- `DEEJ_DEBUG=1` : recopie le journal de l'onglet Monitor sur stdout (diagnostic sans fenêtre).
+- `DEEJ_DEBUG=1` : recopie le journal du moniteur série (onglet Appareil) sur stdout (diagnostic sans fenêtre).
 - `dotnet build` de la solution fonctionne sous Linux grâce à `EnableWindowsTargeting`.
 
 ### Linux (Ubuntu) — distribution

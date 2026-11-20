@@ -97,9 +97,9 @@ public partial class App : Application
         catch { /* no icon is fine */ }
 
         var menu = new NativeMenu();
-        var open = new NativeMenuItem("Open deej·studio");
+        var open = new NativeMenuItem("Ouvrir deej");
         open.Click += (_, _) => ShowWindow();
-        var exit = new NativeMenuItem("Exit");
+        var exit = new NativeMenuItem("Quitter");
         exit.Click += (_, _) => ExitApp();
         menu.Add(open);
         menu.Add(new NativeMenuItemSeparator());
@@ -108,7 +108,7 @@ public partial class App : Application
         _tray = new TrayIcon
         {
             Icon = icon,
-            ToolTipText = "deej·studio",
+            ToolTipText = "deej",
             IsVisible = true,
             Menu = menu,
         };
@@ -121,6 +121,7 @@ public partial class App : Application
         // Cancel the real close — hide to tray instead.
         e.Cancel = true;
         _mainWindow?.Hide();
+        if (_vm != null) _vm.UiVisible = false;
     }
 
     private void ShowWindow()
@@ -137,6 +138,7 @@ public partial class App : Application
             if (_mainWindow.WindowState == WindowState.Minimized)
                 _mainWindow.WindowState = WindowState.Normal;
             _mainWindow.Activate();
+            _vm.UiVisible = true;
         });
     }
 

@@ -1,7 +1,6 @@
 using System.Globalization;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
-using Avalonia.Media;
 
 namespace DeejControl.Converters;
 
@@ -14,18 +13,10 @@ public class InverseBoolConverter : IValueConverter
         => value is not true;
 }
 
-/// <summary>value?.ToString() == parameter (case-insensitive) → bool. One-way (class toggling).</summary>
-public class StringEqualsConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => string.Equals(value?.ToString(), parameter?.ToString(), StringComparison.OrdinalIgnoreCase);
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => BindingOperations.DoNothing;
-}
-
 /// <summary>
-/// Two-way string == parameter ↔ bool, used by segmented RadioButtons.
-/// Checking a radio writes the parameter back into the bound string (or int for baud).
+/// Two-way value == parameter ↔ bool, used by segmented RadioButtons (nav tabs, input type,
+/// LED mode, OSD duration…). Checking a radio writes the parameter back into the bound
+/// property — as an int when the target is an int (OSD timeout, baud).
 /// </summary>
 public class StringEqBoolConverter : IValueConverter
 {
@@ -42,45 +33,6 @@ public class StringEqBoolConverter : IValueConverter
     }
 }
 
-/// <summary>Log direction rx/tx/sys → arrow symbol color.</summary>
-public class DirectionBrushConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value?.ToString() switch
-        {
-            "rx" => new SolidColorBrush(Color.Parse("#3FB950")), // green
-            "tx" => new SolidColorBrush(Color.Parse("#A78BFA")), // lavender accent
-            _    => new SolidColorBrush(Color.Parse("#62656F")), // faint
-        };
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => BindingOperations.DoNothing;
-}
-
-/// <summary>Log direction rx/tx/sys → arrow symbol.</summary>
-public class DirectionSymbolConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value?.ToString() switch
-        {
-            "rx" => "←",
-            "tx" => "→",
-            _    => "·",
-        };
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => BindingOperations.DoNothing;
-}
-
-/// <summary>Log direction → data text color (tx orange, otherwise light).</summary>
-public class DirectionDataBrushConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value?.ToString() == "tx"
-            ? new SolidColorBrush(Color.Parse("#C4B5FD"))
-            : new SolidColorBrush(Color.Parse("#C5D0D8"));
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => BindingOperations.DoNothing;
-}
-
 /// <summary>bool → one of two strings passed as "TrueText|FalseText".</summary>
 public class BoolSelectConverter : IValueConverter
 {
@@ -91,24 +43,6 @@ public class BoolSelectConverter : IValueConverter
         var f = parts.Length > 1 ? parts[1] : "";
         return value is true ? t : f;
     }
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => BindingOperations.DoNothing;
-}
-
-/// <summary>Input type → short chip label (encoder → ENC, otherwise POT).</summary>
-public class InputChipTextConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => string.Equals(value?.ToString(), "encoder", StringComparison.OrdinalIgnoreCase) ? "ENC" : "POT";
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => BindingOperations.DoNothing;
-}
-
-/// <summary>Mute flag → glyph (muted → ✕, otherwise ♪).</summary>
-public class MuteGlyphConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is true ? "✕" : "♪";
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => BindingOperations.DoNothing;
 }

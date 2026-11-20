@@ -63,10 +63,10 @@ public class DeejOrchestrator : IDisposable
     {
         try
         {
-            StatusMessageChanged?.Invoke("Initializing audio service...");
+            StatusMessageChanged?.Invoke("Initialisation de l'audio…");
             _audioService.Initialize();
 
-            StatusMessageChanged?.Invoke("Loading configuration...");
+            StatusMessageChanged?.Invoke("Chargement de la configuration…");
             await _configService.LoadConfigAsync();
 
             _ledController.Start();
@@ -76,7 +76,7 @@ public class DeejOrchestrator : IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessageChanged?.Invoke($"Initialization error: {ex.Message}");
+            StatusMessageChanged?.Invoke($"Erreur d'initialisation : {ex.Message}");
             throw;
         }
     }
@@ -84,7 +84,7 @@ public class DeejOrchestrator : IDisposable
     /// <summary>Manually (re)connects to a specific port/baud, e.g. from the Connection page.</summary>
     public Task StartAsync(string port, int baud)
     {
-        StatusMessageChanged?.Invoke($"Connecting to {port}...");
+        StatusMessageChanged?.Invoke($"Connexion à {port}…");
         return _serialService.StartAsync(port, baud);
     }
 
@@ -92,7 +92,7 @@ public class DeejOrchestrator : IDisposable
     /// disconnected) so it resumes instantly if the link comes back.</summary>
     public async Task StopAsync()
     {
-        StatusMessageChanged?.Invoke("Disconnecting...");
+        StatusMessageChanged?.Invoke("Déconnexion…");
         await _serialService.StopAsync();
     }
 
@@ -338,6 +338,19 @@ public class DeejOrchestrator : IDisposable
         ToggleMute(ch);
         var state = _audioService.GetChannelState(ch);
         _osdService.ShowVolumeChange(state);
+    }
+
+    /// <summary>Sets a channel's volume (0..1) from the UI. Meant for encoder channels: they
+    /// have no absolute hardware position, so the UI can drive them without fighting the
+    /// device (a pot would snap back on its next reading). No OSD: the user is looking at
+    /// the app. The encoder cache is updated so the next tick starts from this value.</summary>
+    public void SetChannelVolume(int channelId, float volume)
+    {
+        var ch = FindChannel(channelId);
+        if (ch == null) return;
+        var clamped = Math.Clamp(volume, 0f, 1f);
+        SetVolume(ch, clamped);
+        _encoderTracker.Record(channelId, clamped, DateTime.UtcNow);
     }
 
     public ConfigService GetConfigService() => _configService;

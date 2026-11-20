@@ -1,105 +1,86 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:views="using:DeejControl.Views"
-        x:Class="DeejControl.MainWindow"
-        Title="deej·studio"
-        Width="880" Height="620"
-        MinWidth="640" MinHeight="480"
+        xmlns:views="using:DeejControl.Views"        x:Class="DeejControl.MainWindow"
+        Title="deej"
+        Width="1180" Height="800"
+        MinWidth="860" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="-1"
-        Background="{StaticResource BgBrush}"
+        Background="{DynamicResource BgBrush}"
         Icon="/Assets/icon.png">
 
-    <Grid RowDefinitions="38,46,*">
+    <Grid RowDefinitions="Auto,*">
 
-        <!-- ── Title bar ──────────────────────────────────────── -->
-        <Grid Grid.Row="0" Background="{StaticResource BgBrush}"
-              PointerPressed="OnTitleBarPressed">
+        <!-- ── Header (also the drag area of the borderless window) ── -->
+        <Grid Grid.Row="0" Background="Transparent"
+              PointerPressed="OnTitleBarPressed" DoubleTapped="OnTitleBarDoubleTapped">
 
-            <!-- Brand (left) -->
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                <Image Source="/Assets/icon.png" Width="18" Height="18" Margin="0,0,8,0"
-                       VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="deej" FontSize="13" Foreground="{StaticResource TextHiBrush}"/>
-                    <TextBlock Text="·" FontSize="13" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
-                    <TextBlock Text="studio" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextHiBrush}"/>
+            <!-- Window controls, pinned to the top-right corner -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,8,10,0" Spacing="2">
+                <Button Classes="win" Click="WinMinimize" ToolTip.Tip="Réduire">
+                    <Viewbox Width="14" Height="14"><Canvas Width="24" Height="24">
+                        <Path Classes="ico" Data="{StaticResource IcoMinimize}"/>
+                    </Canvas></Viewbox>
+                </Button>
+                <Button Classes="win" Click="WinMaximize" ToolTip.Tip="Agrandir">
+                    <Viewbox Width="12" Height="12"><Canvas Width="24" Height="24">
+                        <Path Classes="ico" Data="{StaticResource IcoMaximize}"/>
+                    </Canvas></Viewbox>
+                </Button>
+                <Button Classes="win winclose" Click="WinClose" ToolTip.Tip="Fermer (reste dans la zone de notification)">
+                    <Viewbox Width="14" Height="14"><Canvas Width="24" Height="24">
+                        <Path Classes="ico" Data="{StaticResource IcoClose}"/>
+                    </Canvas></Viewbox>
+                </Button>
+            </StackPanel>
+
+            <Grid Margin="28,40,28,28" MaxWidth="1240" ColumnDefinitions="Auto,40,Auto,*,Auto">
+
+                <!-- Brand -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Viewbox Width="22" Height="22">
+                        <Canvas Width="24" Height="24">
+                            <Path Data="M6,3 L6,21 M12,3 L12,21 M18,3 L18,21" Stroke="{DynamicResource FgBrush}"
+                                  StrokeThickness="2" StrokeLineCap="Round"/>
+                            <Path Data="M3.5,15 L8.5,15 M9.5,8 L14.5,8 M15.5,12 L20.5,12" Stroke="{DynamicResource FgBrush}"
+                                  StrokeThickness="3.4" StrokeLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="deej" FontFamily="{StaticResource HeadFont}" FontWeight="Bold"
+                               FontSize="20" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Border Margin="8,0,0,0" Padding="5,2" CornerRadius="3" Background="{StaticResource PanelBrush}"
-                        VerticalAlignment="Center">
-                    <TextBlock Text="v2.0" Classes="mono" FontSize="9" Foreground="{StaticResource TextGhostBrush}"/>
+
+                <!-- Sections -->
+                <Border Grid.Column="2" Classes="seg">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <RadioButton Theme="{StaticResource Seg}" GroupName="Nav" Content="Mixer" MinHeight="38" Padding="16,0"
+                                     IsChecked="{Binding ActiveTab, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=mixer}"/>
+                        <RadioButton Theme="{StaticResource Seg}" GroupName="Nav" Content="Assignations" MinHeight="38" Padding="16,0"
+                                     IsChecked="{Binding ActiveTab, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=assign}"/>
+                        <RadioButton Theme="{StaticResource Seg}" GroupName="Nav" Content="Appareil" MinHeight="38" Padding="16,0"
+                                     IsChecked="{Binding ActiveTab, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=device}"/>
+                    </StackPanel>
                 </Border>
-            </StackPanel>
 
-            <!-- Status pill -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Margin="0,0,146,0">
-                <Ellipse Width="6" Height="6" Margin="0,0,6,0"
-                         Classes="statusDot" Classes.connected="{Binding IsConnected}"/>
-                <TextBlock Text="{Binding StatusMessage}" FontSize="11"
-                           Foreground="{StaticResource TextGhostBrush}" VerticalAlignment="Center"
-                           MaxWidth="220" TextTrimming="CharacterEllipsis"/>
-            </StackPanel>
-
-            <!-- Window controls -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="─"  Classes="win"          Click="WinMinimize"/>
-                <Button Content="□"  Classes="win"          Click="WinMaximize"/>
-                <Button Content="✕"  Classes="win winclose" Click="WinClose"/>
-            </StackPanel>
+                <!-- Connection status -->
+                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Ellipse Width="8" Height="8" Classes="dot" Classes.ok="{Binding IsConnected}"
+                             VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding StatusMessage}" Classes="label" VerticalAlignment="Center"
+                               MaxWidth="320" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding StatusMessage}"/>
+                </StackPanel>
+            </Grid>
         </Grid>
 
-        <!-- ── Tab bar ────────────────────────────────────────── -->
-        <Border Grid.Row="1"
-                Background="{StaticResource BgBrush}"
-                BorderBrush="{StaticResource BorderLineBrush}"
-                BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
-
-                <Button Classes="tab" Width="88" Command="{Binding NavigateCommand}" CommandParameter="mixer">
-                    <Grid>
-                        <TextBlock Text="Mixer" Classes="tabLabel" Classes.active="{Binding IsMixerTabActive}"/>
-                        <Border Height="2" VerticalAlignment="Bottom" Background="{StaticResource AccentBrush}"
-                                IsVisible="{Binding IsMixerTabActive}"/>
-                    </Grid>
-                </Button>
-
-                <Button Classes="tab" Width="96" Command="{Binding NavigateCommand}" CommandParameter="channels">
-                    <Grid>
-                        <TextBlock Text="Channels" Classes="tabLabel" Classes.active="{Binding IsChannelsTabActive}"/>
-                        <Border Height="2" VerticalAlignment="Bottom" Background="{StaticResource AccentBrush}"
-                                IsVisible="{Binding IsChannelsTabActive}"/>
-                    </Grid>
-                </Button>
-
-                <Button Classes="tab" Width="108" Command="{Binding NavigateCommand}" CommandParameter="connection">
-                    <Grid>
-                        <TextBlock Text="Connection" Classes="tabLabel" Classes.active="{Binding IsConnectionTabActive}"/>
-                        <Border Height="2" VerticalAlignment="Bottom" Background="{StaticResource AccentBrush}"
-                                IsVisible="{Binding IsConnectionTabActive}"/>
-                    </Grid>
-                </Button>
-
-                <Button Classes="tab" Width="96" Command="{Binding NavigateCommand}" CommandParameter="monitor">
-                    <Grid>
-                        <TextBlock Text="Monitor" Classes="tabLabel" Classes.active="{Binding IsMonitorTabActive}"/>
-                        <Border Height="2" VerticalAlignment="Bottom" Background="{StaticResource AccentBrush}"
-                                IsVisible="{Binding IsMonitorTabActive}"/>
-                    </Grid>
-                </Button>
-
-            </StackPanel>
-        </Border>
-
-        <!-- ── Page content ───────────────────────────────────── -->
-        <Grid Grid.Row="2" Background="{StaticResource BgBrush}">
-            <views:MixerPage      IsVisible="{Binding IsMixerTabActive}"/>
-            <views:ChannelsPage   IsVisible="{Binding IsChannelsTabActive}"/>
-            <views:ConnectionPage IsVisible="{Binding IsConnectionTabActive}"/>
-            <views:MonitorPage    IsVisible="{Binding IsMonitorTabActive}"/>
-        </Grid>
-
+        <!-- ── Pages ── -->
+        <Panel Grid.Row="1">
+            <views:MixerPage   IsVisible="{Binding IsMixerTab}"/>
+            <views:AssignPage  IsVisible="{Binding IsAssignTab}"/>
+            <views:DevicePage  IsVisible="{Binding IsDeviceTab}"/>
+        </Panel>
     </Grid>
 </Window>

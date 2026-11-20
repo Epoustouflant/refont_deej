@@ -11,21 +11,35 @@
         CanResize="False"
         Focusable="False">
 
-    <Border Background="#E6000000" CornerRadius="10" Margin="10" Padding="15"
-            BoxShadow="0 3 12 0 #80000000">
-        <StackPanel>
-            <TextBlock x:Name="ChannelNameText" Text="Channel" Foreground="White"
-                       FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="TargetText" Text="Target" Foreground="#CCCCCC"
-                       FontSize="11" HorizontalAlignment="Center" Margin="0,2"/>
-            <Grid Margin="0,8" ColumnDefinitions="*,Auto">
-                <ProgressBar x:Name="VolumeBar" Grid.Column="0" Minimum="0" Maximum="100"
-                             Height="10" Foreground="#4CAF50" Background="#333333"/>
-                <TextBlock x:Name="VolumeText" Grid.Column="1" Text="50%" Foreground="White"
-                           FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/>
+    <Window.Styles>
+        <Style Selector="ProgressBar#VolumeBar.muted">
+            <Setter Property="Foreground" Value="{DynamicResource ClipBrush}"/>
+        </Style>
+        <Style Selector="TextBlock#VolumeText.muted">
+            <Setter Property="Foreground" Value="{DynamicResource ClipBrush}"/>
+        </Style>
+    </Window.Styles>
+
+    <Border Classes="card" CornerRadius="14" Margin="10" Padding="16,14"
+            BoxShadow="0 4 16 0 #330C0A09">
+        <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock x:Name="ChannelNameText" Text="Canal" FontFamily="{StaticResource HeadFont}"
+                               FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="TargetText" Text="master" Classes="mono small" FontSize="12"
+                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <!-- Mute indicator: a red cross next to the percentage -->
+                    <Path x:Name="MuteIcon" IsVisible="False"
+                          Data="M0,0 L10,10 M10,0 L0,10" Stroke="{DynamicResource ClipBrush}" StrokeThickness="2.5"
+                          StrokeLineCap="Round" Width="10" Height="10" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="VolumeText" Text="50 %" FontFamily="{StaticResource HeadFont}"
+                               FontWeight="SemiBold" FontSize="20" FontFeatures="+tnum"/>
+                </StackPanel>
             </Grid>
-            <TextBlock x:Name="MuteText" Text="" Foreground="#FF5722"
-                       FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,5"/>
+            <ProgressBar x:Name="VolumeBar" Theme="{StaticResource LevelBar}"/>
         </StackPanel>
     </Border>
 </Window>

@@ -163,13 +163,13 @@ public class SerialService : IDisposable
             // No fixed settle delay: reading starts right away (bootloader noise just fails to
             // parse) and the link is declared ready on the first valid frame — see MarkLinkReady.
             _openedAt = DateTime.UtcNow;
-            StatusChanged?.Invoke($"Opened {portName}, waiting for device...");
+            StatusChanged?.Invoke($"{portName} ouvert, en attente de la carte…");
             return true;
         }
         catch (Exception ex)
         {
             RawLineSent?.Invoke($"SYS OPEN error: {ex.Message}");
-            StatusChanged?.Invoke($"Waiting for {portName} ({ex.Message}) — retrying...");
+            StatusChanged?.Invoke($"En attente de {portName} ({ex.Message}) — nouvel essai…");
             _serialPort?.Dispose();
             _serialPort = null;
             return false;
@@ -204,7 +204,7 @@ public class SerialService : IDisposable
             catch (Exception ex)
             {
                 RawLineSent?.Invoke($"SYS READ error: {ex.Message}");
-                StatusChanged?.Invoke("Connection lost — retrying...");
+                StatusChanged?.Invoke("Connexion perdue — nouvel essai…");
                 ClosePort(reportDisconnect: true);
                 return;
             }
@@ -219,7 +219,7 @@ public class SerialService : IDisposable
         if (_linkReady) return;
         _linkReady = true;
         ConnectionChanged?.Invoke(true);
-        StatusChanged?.Invoke($"Connected to {_portName}");
+        StatusChanged?.Invoke($"Connecté sur {_portName}");
     }
 
     private void ClosePort(bool reportDisconnect)
@@ -239,7 +239,7 @@ public class SerialService : IDisposable
             if (reportDisconnect)
             {
                 ConnectionChanged?.Invoke(false);
-                StatusChanged?.Invoke("Disconnected");
+                StatusChanged?.Invoke("Déconnecté");
             }
         }
     }

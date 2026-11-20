@@ -248,6 +248,7 @@ public class PulseAudioService : IAudioService
             state.Volume = GetMasterVolume() * 100f;
             state.IsMuted = GetMasterMute();
             state.IsActive = true;
+            state.HasSession = true;
         }
         else
         {
@@ -258,6 +259,7 @@ public class PulseAudioService : IAudioService
 
             state.Volume = MaxVolume(inputs) * 100f;
             state.IsMuted = AllMuted(inputs);
+            state.HasSession = inputs.Count > 0;
 
             // "Process running" has no single process to look for on an "others" channel:
             // there, having any unmapped stream at all counts as running.
