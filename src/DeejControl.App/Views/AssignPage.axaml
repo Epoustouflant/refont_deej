@@ -1,0 +1,206 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DeejControl.Views.AssignPage">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1240" Margin="28,0,28,36">
+
+            <TextBlock Text="Assignations" Classes="h1" Margin="0,0,0,24"/>
+
+            <Grid ColumnDefinitions="280,24,*">
+
+                <!-- ── Channel list ── -->
+                <Border Classes="card" Padding="6" VerticalAlignment="Top">
+                    <StackPanel Spacing="4">
+                        <ListBox Classes="nav" ItemsSource="{Binding ConfigChannels}"
+                                 SelectedItem="{Binding SelectedConfigChannel, Mode=TwoWay}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="3">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="{Binding DisplayName}" Classes="navName"
+                                                       FontFamily="{StaticResource HeadFont}" FontWeight="SemiBold" FontSize="15"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding SlotLabel}" Classes="small"
+                                                       Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <TextBlock Text="{Binding Summary}" Classes="mono small" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Button Classes="ghost small" HorizontalAlignment="Stretch" Margin="0,2,0,0"
+                                Command="{Binding AddChannelCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Viewbox Width="14" Height="14"><Canvas Width="24" Height="24">
+                                    <Path Classes="ico" Data="{StaticResource IcoPlus}"/>
+                                </Canvas></Viewbox>
+                                <TextBlock Text="Ajouter un canal" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="2" Spacing="24">
+
+                    <!-- ── Nothing selected ── -->
+                    <Border Classes="card" Padding="32" IsVisible="{Binding !IsEditingChannel}">
+                        <TextBlock Classes="sub" HorizontalAlignment="Center"
+                                   Text="Sélectionnez un canal à gauche, ou ajoutez-en un."/>
+                    </Border>
+
+                    <!-- ── Editor ── -->
+                    <Border Classes="card" IsVisible="{Binding IsEditingChannel}">
+                        <StackPanel DataContext="{Binding ChannelDraft}">
+
+                            <!-- Header: title + display name -->
+                            <Grid ColumnDefinitions="*,Auto" Margin="24,20">
+                                <TextBlock Classes="h2" FontSize="21" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           Text="{Binding EditorTitle}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="16,0,0,0">
+                                    <TextBlock Text="Nom affiché" Classes="label" VerticalAlignment="Center"/>
+                                    <TextBox Text="{Binding Name}" Width="200" MaxLength="24" MinHeight="40"
+                                             Watermark="ex. Discord"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Target -->
+                            <Border Classes="rule" Padding="24,20,24,14">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Cible" Classes="h3" Margin="0,0,0,6"/>
+                                    <RadioButton Theme="{StaticResource OptionRow}" GroupName="Target"
+                                                 IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=master}">
+                                        <Grid ColumnDefinitions="150,*">
+                                            <TextBlock Text="master" Classes="mono" FontSize="14" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="Volume principal de la sortie" Classes="sub" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </RadioButton>
+                                    <RadioButton Theme="{StaticResource OptionRow}" GroupName="Target"
+                                                 IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=process}">
+                                        <Grid ColumnDefinitions="150,*">
+                                            <TextBlock Text="processus" Classes="mono" FontSize="14" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="Une application précise" Classes="sub" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </RadioButton>
+                                    <TextBox Text="{Binding Target}" Classes="mono" Watermark="spotify"
+                                             IsVisible="{Binding IsProcess}" Margin="34,4,0,8"/>
+                                    <RadioButton Theme="{StaticResource OptionRow}" GroupName="Target"
+                                                 IsChecked="{Binding TargetType, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=others}">
+                                        <Grid ColumnDefinitions="150,*">
+                                            <TextBlock Text="autres" Classes="mono" FontSize="14" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="Toutes les applis qu'aucune autre entrée ne pilote" Classes="sub" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </RadioButton>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Hardware -->
+                            <Border Classes="rule" Padding="24,20">
+                                <StackPanel Spacing="16">
+                                    <TextBlock Text="Matériel" Classes="h3"/>
+                                    <WrapPanel ItemSpacing="32" LineSpacing="16">
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="Type d'entrée" Classes="label"/>
+                                            <Border Classes="seg" HorizontalAlignment="Left">
+                                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                                    <RadioButton Theme="{StaticResource Seg}" GroupName="Input" Content="Potentiomètre"
+                                                                 IsChecked="{Binding Input, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=pot}"/>
+                                                    <RadioButton Theme="{StaticResource Seg}" GroupName="Input" Content="Encodeur"
+                                                                 IsChecked="{Binding Input, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=encoder}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="Index sur la carte" Classes="label"/>
+                                            <TextBox Text="{Binding Slot}" Classes="mono" Width="96" MinHeight="40"
+                                                     ToolTip.Tip="Doit correspondre à l'id envoyé par l'Arduino (P;id;… / E;id;…)"/>
+                                        </StackPanel>
+
+                                        <StackPanel Spacing="6" IsVisible="{Binding IsEncoder}">
+                                            <TextBlock Text="Pas par cran (%)" Classes="label"/>
+                                            <TextBox Text="{Binding Step}" Classes="mono" Width="96" MinHeight="40"/>
+                                        </StackPanel>
+
+                                        <StackPanel Spacing="6" IsVisible="{Binding IsPot}">
+                                            <TextBlock Text="Inverser le sens" Classes="label"/>
+                                            <ToggleButton Theme="{StaticResource Switch}" IsChecked="{Binding Invert}" Margin="0,6,0,0"
+                                                          ToolTip.Tip="Pour un potentiomètre câblé à l'envers"/>
+                                        </StackPanel>
+
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="LED allumée quand" Classes="label"/>
+                                            <Border Classes="seg" HorizontalAlignment="Left">
+                                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                                    <RadioButton Theme="{StaticResource Seg}" GroupName="Led" Content="Session audio active"
+                                                                 IsChecked="{Binding LedMode, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=session}"/>
+                                                    <RadioButton Theme="{StaticResource Seg}" GroupName="Led" Content="Processus lancé"
+                                                                 IsChecked="{Binding LedMode, Mode=TwoWay, Converter={StaticResource StrEqBool}, ConverterParameter=process}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Footer -->
+                            <Border Classes="rule" Padding="24,16">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <Button Classes="danger" Content="Supprimer"
+                                            IsVisible="{Binding !$parent[UserControl].DataContext.IsNewChannel}"
+                                            Command="{Binding $parent[UserControl].DataContext.DeleteDraftCommand}"/>
+                                    <TextBlock Grid.Column="1" Classes="error" Margin="16,0" VerticalAlignment="Center"
+                                               Text="{Binding $parent[UserControl].DataContext.DraftError}"/>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                                        <Button Content="Annuler" Command="{Binding $parent[UserControl].DataContext.CancelDraftCommand}"/>
+                                        <Button Classes="primary"
+                                                Content="{Binding $parent[UserControl].DataContext.IsNewChannel, Converter={StaticResource BoolSelect}, ConverterParameter='Ajouter le canal|Enregistrer'}"
+                                                Command="{Binding $parent[UserControl].DataContext.SaveDraftCommand}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ── Audio apps ── -->
+
+                        <Border Classes="card" Padding="24,20,24,12" VerticalAlignment="Top">
+                            <StackPanel>
+                                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                                    <TextBlock Text="Applications qui jouent du son" Classes="h2" FontSize="17"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <Button Grid.Column="1" Classes="square" Width="36" Height="36" MinHeight="36"
+                                            ToolTip.Tip="Actualiser" Command="{Binding RefreshProcessesCommand}">
+                                        <Viewbox Width="15" Height="15"><Canvas Width="24" Height="24">
+                                            <Path Classes="ico" Data="{StaticResource IcoRefresh}"/>
+                                        </Canvas></Viewbox>
+                                    </Button>
+                                </Grid>
+                                <TextBlock Classes="sub" Margin="0,8,0,8" IsVisible="{Binding !HasAudioApps}"
+                                           Text="Aucune application ne joue de son pour l'instant."/>
+                                <ItemsControl ItemsSource="{Binding AudioApps}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                                    <TextBlock Text="{Binding Name}" Classes="mono" FontSize="14"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Owner}" Classes="tag" Classes.here="{Binding IsHere}"
+                                                               VerticalAlignment="Center" Margin="12,0"/>
+                                                    <Button Grid.Column="2" Classes="small" MinWidth="104"
+                                                            Classes.ghost="{Binding IsHere}"
+                                                            IsEnabled="{Binding CanAssign}"
+                                                            Content="{Binding IsHere, Converter={StaticResource BoolSelect}, ConverterParameter='Assignée|Assigner ici'}"
+                                                            Command="{Binding $parent[UserControl].DataContext.AssignProcessCommand}"
+                                                            CommandParameter="{Binding Name}"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

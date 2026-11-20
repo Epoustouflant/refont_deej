@@ -5,9 +5,9 @@ using DeejControl.ViewModels;
 
 namespace DeejControl.Views;
 
-public partial class MonitorPage : UserControl
+public partial class DevicePage : UserControl
 {
-    public MonitorPage()
+    public DevicePage()
     {
         InitializeComponent();
         DataContextChanged += (_, _) =>

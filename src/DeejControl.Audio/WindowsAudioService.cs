@@ -318,6 +318,7 @@ public class WindowsAudioService : IAudioService
                 state.Volume = GetMasterVolumeLocked() * 100f;
                 state.IsMuted = GetMasterMuteLocked();
                 state.IsActive = true;
+                state.HasSession = true;
             }
             else
             {
@@ -326,6 +327,7 @@ public class WindowsAudioService : IAudioService
 
                 state.Volume = GetVolumeLocked(sessions, channel.Name) * 100f;
                 state.IsMuted = IsMutedLocked(sessions);
+                state.HasSession = sessions.Count > 0;
 
                 // "Process running" has no single process to look for on an "others" channel:
                 // there, having any unmapped session at all counts as running.

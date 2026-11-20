@@ -78,7 +78,7 @@ public static class ChannelTargetType
     public const string Others = "others";
 
     /// <summary>What the UI/OSD shows as the target of an <see cref="Others"/> channel.</summary>
-    public const string OthersDisplayName = "Other apps";
+    public const string OthersDisplayName = "Autres applis";
 
     public static readonly IReadOnlyList<string> All = new[] { Master, Process, Others };
     public static bool IsValid(string? value) => All.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));

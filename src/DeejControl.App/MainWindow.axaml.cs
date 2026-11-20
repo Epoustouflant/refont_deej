@@ -17,6 +17,9 @@ public partial class MainWindow : Window
             BeginMoveDrag(e);
     }
 
+    private void OnTitleBarDoubleTapped(object? sender, TappedEventArgs e)
+        => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
     private void WinMinimize(object? sender, RoutedEventArgs e)
         => WindowState = WindowState.Minimized;
 

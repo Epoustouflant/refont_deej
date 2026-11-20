@@ -18,20 +18,13 @@ public partial class OsdWindow : Window
     public void UpdateDisplay(ChannelState state)
     {
         ChannelNameText.Text = state.Name;
-        TargetText.Text = string.IsNullOrEmpty(state.Target) ? "Master Volume" : state.Target;
+        TargetText.Text = string.IsNullOrEmpty(state.Target) ? "master" : state.Target;
         VolumeBar.Value = state.Volume;
-        VolumeText.Text = $"{state.Volume:F0}%";
+        VolumeText.Text = $"{state.Volume:F0} %";
 
-        if (state.IsMuted)
-        {
-            MuteIcon.IsVisible = true;
-            VolumeBar.Foreground = Brushes.Red;
-        }
-        else
-        {
-            MuteIcon.IsVisible = false;
-            VolumeBar.Foreground = new SolidColorBrush(Color.Parse("#4CAF50"));
-        }
+        MuteIcon.IsVisible = state.IsMuted;
+        VolumeBar.Classes.Set("muted", state.IsMuted);
+        VolumeText.Classes.Set("muted", state.IsMuted);
     }
 
     public void ShowOsd()
