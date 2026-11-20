@@ -24,12 +24,12 @@ public partial class OsdWindow : Window
 
         if (state.IsMuted)
         {
-            MuteText.Text = "MUTED";
+            MuteIcon.IsVisible = true;
             VolumeBar.Foreground = Brushes.Red;
         }
         else
         {
-            MuteText.Text = "";
+            MuteIcon.IsVisible = false;
             VolumeBar.Foreground = new SolidColorBrush(Color.Parse("#4CAF50"));
         }
     }
@@ -44,6 +44,12 @@ public partial class OsdWindow : Window
         Show();
         Reposition();
         Topmost = true;
+#if WINDOWS
+        // Topmost is already true from the XAML, so the line above is a no-op for Avalonia: the
+        // window would keep whatever z-order it had when it was last hidden, and another topmost
+        // window (fullscreen app, overlay, shell flyout) can end up above it. Re-assert explicitly.
+        BringToTopmost();
+#endif
     }
 
     private void Reposition()
@@ -154,7 +160,29 @@ public partial class OsdWindow : Window
 
         var ex = GetWindowLong(handle, GWL_EXSTYLE);
         SetWindowLong(handle, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+
+        // A layered window isn't guaranteed to be drawn until SetLayeredWindowAttributes (or
+        // UpdateLayeredWindow) has been called on it: without this the OSD was sometimes "shown"
+        // (IsWindowVisible = true, right position) yet nothing appeared on screen.
+        const uint LWA_ALPHA = 0x2;
+        SetLayeredWindowAttributes(handle, 0, 255, LWA_ALPHA);
     }
+
+    private void BringToTopmost()
+    {
+        var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (handle == IntPtr.Zero) return;
+
+        var HWND_TOPMOST = new IntPtr(-1);
+        const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+        SetWindowPos(handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hwnd, int index);
