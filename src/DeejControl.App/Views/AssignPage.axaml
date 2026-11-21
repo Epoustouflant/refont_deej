@@ -112,13 +112,13 @@
 
                                         <StackPanel Spacing="6">
                                             <TextBlock Text="Index sur la carte" Classes="label"/>
-                                            <TextBox Text="{Binding Slot}" Classes="mono" Width="96" MinHeight="40"
+                                            <TextBox Text="{Binding SlotText}" Classes="mono digits" Width="96" MinHeight="40"
                                                      ToolTip.Tip="Doit correspondre à l'id envoyé par l'Arduino (P;id;… / E;id;…)"/>
                                         </StackPanel>
 
                                         <StackPanel Spacing="6" IsVisible="{Binding IsEncoder}">
                                             <TextBlock Text="Pas par cran (%)" Classes="label"/>
-                                            <TextBox Text="{Binding Step}" Classes="mono" Width="96" MinHeight="40"/>
+                                            <TextBox Text="{Binding StepText}" Classes="mono digits" Width="96" MinHeight="40"/>
                                         </StackPanel>
 
                                         <StackPanel Spacing="6" IsVisible="{Binding IsPot}">

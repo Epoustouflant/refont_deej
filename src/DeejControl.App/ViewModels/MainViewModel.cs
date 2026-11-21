@@ -330,7 +330,8 @@ public class MainViewModel : ObservableObject, IDisposable
     private string? ValidateDraft(ChannelEditViewModel d)
     {
         if (string.IsNullOrWhiteSpace(d.Name)) return "Donnez un nom au canal.";
-        if (d.Slot < 0) return "L'index sur la carte doit être positif.";
+        if (!d.HasSlotText) return "Indiquez l'index sur la carte.";
+        if (d.IsEncoder && !d.HasStepText) return "Indiquez le pas par cran.";
         if (ConfigChannels.Any(c => c.EditorId != d.EditorId && c.Slot == d.Slot))
             return $"L'index {d.Slot} est déjà utilisé par un autre canal.";
         if (d.IsProcess && string.IsNullOrWhiteSpace(d.Target)) return "Indiquez le processus à piloter.";
@@ -684,7 +685,49 @@ public class ChannelEditViewModel : ObservableObject
     public int Slot
     {
         get => _slot;
-        set { if (SetProperty(ref _slot, value)) RaiseLabels(); }
+        set
+        {
+            _slotText = value.ToString();
+            OnPropertyChanged(nameof(SlotText));
+            if (SetProperty(ref _slot, value)) RaiseLabels();
+        }
+    }
+
+    // Text proxies for the numeric TextBoxes: binding a TextBox straight to an int makes
+    // Avalonia show its raw InvalidCastException as soon as the field is empty. Typing
+    // non-digits is blocked in the view (AssignPage, TextBox.digits); pasted text is filtered
+    // here. An empty field is reported by MainViewModel.ValidateDraft on save.
+    private string _slotText = "0";
+    public string SlotText
+    {
+        get => _slotText;
+        set
+        {
+            var digits = DigitsOnly(value);
+            _slotText = digits;
+            if (int.TryParse(digits, out var n) && SetProperty(ref _slot, n, nameof(Slot))) RaiseLabels();
+        }
+    }
+
+    private string _stepText = "2";
+    public string StepText
+    {
+        get => _stepText;
+        set
+        {
+            var digits = DigitsOnly(value);
+            _stepText = digits;
+            if (int.TryParse(digits, out var n)) SetProperty(ref _step, n, nameof(Step));
+        }
+    }
+
+    public bool HasSlotText => _slotText.Length > 0;
+    public bool HasStepText => _stepText.Length > 0;
+
+    private static string DigitsOnly(string? s)
+    {
+        var digits = new string((s ?? "").Where(char.IsAsciiDigit).ToArray());
+        return digits.Length > 6 ? digits[..6] : digits; // also keeps int.Parse in range
     }
     public string Name
     {
@@ -720,7 +763,16 @@ public class ChannelEditViewModel : ObservableObject
         set { if (SetProperty(ref _target, value ?? "")) OnPropertyChanged(nameof(Summary)); }
     }
     public bool   Invert  { get => _invert;  set => SetProperty(ref _invert, value); }
-    public int    Step    { get => _step;    set => SetProperty(ref _step, value); }
+    public int Step
+    {
+        get => _step;
+        set
+        {
+            _stepText = value.ToString();
+            OnPropertyChanged(nameof(StepText));
+            SetProperty(ref _step, value);
+        }
+    }
     public string LedMode { get => _ledMode; set => SetProperty(ref _ledMode, value); }
 
     public bool IsMaster  => TargetType == ChannelTargetType.Master;
