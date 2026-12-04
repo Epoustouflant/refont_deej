@@ -11,8 +11,8 @@ using SkiaSharp;
 namespace DeejControl.Controls;
 
 /// <summary>
-/// Animated "3D dithered" background (port of the "Fond 3D tramé" design component): a
-/// ray-marched shape that morphs every 8 s between a sound wave, a knob and a mini deej
+/// Animated "3D dithered" illustration: a ray-marched shape that morphs every 8 s between a
+/// pulsing speaker, a rotary encoder turning in detents inside its LED ring, and a mini deej
 /// board, lit, then reduced to 1-bit with an 8×8 Bayer matrix and drawn in <see cref="Ink"/>.
 /// Rendered at 1/<see cref="PixelSize"/> resolution and upscaled with nearest filtering for
 /// the chunky pixel look. Runs as a Skia runtime shader on the GPU; when Skia has no GPU
@@ -34,7 +34,7 @@ public class DitherBackground : Control
         AvaloniaProperty.Register<DitherBackground, int>(nameof(PixelSize), 3);
 
     public Color Ink { get => GetValue(InkProperty); set => SetValue(InkProperty, value); }
-    /// <summary>0..1, amplitude of the wave rings / slider motion.</summary>
+    /// <summary>0..1, strength of the motion (speaker kick, knob travel, fader swing).</summary>
     public double Level { get => GetValue(LevelProperty); set => SetValue(LevelProperty, value); }
     /// <summary>Vertical position of the shape's centre, as a fraction of the height from the
     /// top (0.5 = centred). Lets a layout show the shape high in its box.</summary>
@@ -154,7 +154,7 @@ public class DitherBackground : Control
         }
     }
 
-    /// <summary>The design's GLSL fragment shader, translated to SkSL. Compiled once; null
+    /// <summary>The fragment shader, in SkSL. Compiled once; null
     /// if compilation fails (the background then simply stays plain).</summary>
     private static class ShaderSource
     {
@@ -206,20 +206,70 @@ public class DitherBackground : Control
                 float2 d = abs(float2(length(p.xz), p.y)) - float2(r, h);
                 return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
             }
-            float shapeWave(float3 p) {
-                float rings = sin(14.0 * length(p.xz) - uTime * 4.0) * 0.04 * (0.35 + uLevel);
-                return (length(p) - 1.05 + rings) * 0.8;
+            float sdTorus(float3 p, float R, float r) {
+                return length(float2(length(p.xz) - R, p.y)) - r;
             }
-            float shapeKnob(float3 p) {
-                float3 q = p; q.y += 0.1;
+
+            // Each shape returns x = distance, y = material (1 plain, 2 LED off, 3 LED on).
+
+            // Speaker seen 3/4 front: frame, rubber surround, cone and dust cap pushed out on
+            // every beat, ripples running across the cone.
+            float2 shapeSpeaker(float3 p) {
+                p *= 1.15; // a bit smaller than the other shapes (distance rescaled on return)
+                p.yz = rot(1.15) * p.yz;
+                p.xz = rot(0.25 * sin(uTime * 0.3)) * p.xz;
+                p.xy = rot(0.3 * sin(uTime * 0.21)) * p.xy;
+                float k = exp(-fract(uTime * 1.8) * 7.0) * (0.6 + 0.4 * uLevel);
+                float r = length(p.xz);
+                float frame = sdTorus(p, 1.28, 0.08);
+                float back = max(sdCyl(p - float3(0.0, -0.25, 0.0), 1.3, 0.18) - 0.03, 1.18 - r);
+                float sur = sdTorus(p - float3(0.0, 0.02 + 0.06 * k, 0.0), 1.06, 0.12);
+                float coneY = -0.42 * (1.0 - r / 0.98) + 0.14 * k * (1.0 - r) + 0.02 * sin(r * 28.0 - uTime * 10.0) * k;
+                float cone = max(abs(p.y - coneY) - 0.025, r - 1.0);
+                float capY = -0.3 + 0.14 * k;
+                float cap = max(length(p - float3(0.0, capY + 0.02, 0.0)) - 0.33, capY - p.y);
+                return float2(min(min(min(frame, sur), min(cone, cap)), back) * 0.8 / 1.15, 1.0);
+            }
+
+            // Simulated volume, 0..1: someone turning the encoder back and forth.
+            float vol() {
+                return clamp(0.52 + (0.16 + 0.32 * uLevel) * sin(uTime * 0.55) + 0.12 * sin(uTime * 1.37 + 1.0), 0.0, 1.0);
+            }
+
+            // Rotary encoder turning in detents, ringed by LEDs lit from a fixed start up to
+            // the knob's marker, in the direction the knob turns.
+            float2 shapeEncoder(float3 p) {
+                p.yz = rot(0.62) * p.yz;
+                p.xz = rot(0.35 * sin(uTime * 0.23)) * p.xz;
+                float x = vol() * 20.0;
+                // travel: angle turned from zero volume (a full turn at 100 %); snaps at the end of each detent
+                float travel = (floor(x) + sstep(0.75, 1.0, fract(x))) / 20.0 * 6.2831853;
+                float start = 3.7;            // angle of the marker (and first LED) at zero volume
+                float markA = start - travel; // rot(a) turns coordinates by -a: the knob turns by -ang
+                float3 q = p; q.y += 0.05; q.xz = rot(markA - 1.5707963) * q.xz;
                 float a = atan2(q.z, q.x);
-                float ridges = 0.035 * sstep(0.1, 1.0, sin(a * 24.0));
-                float body = sdCyl(q, 0.95 - ridges, 0.42) - 0.06;
-                float cap = sdCyl(q - float3(0.0, 0.5, 0.0), 0.72, 0.05) - 0.03;
-                float mark = length(q - float3(0.0, 0.58, 0.5)) - 0.09;
-                return max(min(body, cap), -mark);
+                float ridges = 0.025 * sstep(0.2, 1.0, sin(a * 40.0));
+                float body = sdCyl(q, 0.78 - ridges, 0.40) - 0.05;
+                float cap = sdCyl(q - float3(0.0, 0.43, 0.0), 0.62, 0.04) - 0.03;
+                float mark = sdRoundBox(q - float3(0.0, 0.5, 0.42), float3(0.05, 0.08, 0.2), 0.03);
+                float2 res = float2(max(min(body, cap), -mark), 1.0);
+
+                float N = 20.0;
+                float sec = 6.2831853 / N;
+                float id = floor((atan2(p.z, p.x) - start) / sec + 0.5);
+                float la = start + id * sec;
+                float led = sdRoundBox(p - float3(cos(la) * 1.2, -0.35, sin(la) * 1.2), float3(0.07, 0.04, 0.07), 0.035);
+                // LED i (counted from the start, in the knob's direction) is lit once the marker passed it
+                float steps = fmod(-id, N);
+                float lit = stp(steps * sec + 0.5 * sec, travel);
+                if (led < res.x) res = float2(led, 2.0 + lit);
+                return res;
             }
-            float shapeDeej(float3 p) {
+
+            // Mini deej board: three faders sliding in their slots.
+            float2 shapeDeej(float3 p) {
+                p.yz = rot(0.55) * p.yz;
+                p.xz = rot(uTime * 0.28) * p.xz;
                 float d = sdRoundBox(p, float3(1.35, 0.28, 0.85), 0.14);
                 for (int i = 0; i < 3; i++) {
                     float fi = float(i);
@@ -228,23 +278,26 @@ public class DitherBackground : Control
                     float z = 0.48 * sin(uTime * 0.9 + fi * 2.1) * (0.55 + 0.45 * uLevel);
                     d = min(d, sdRoundBox(p - float3(x, 0.42, z), float3(0.17, 0.1, 0.11), 0.04));
                 }
-                return d;
+                return float2(d, 1.0);
             }
-            float pick(float i, float a, float b, float c) { return i < 0.5 ? a : (i < 1.5 ? b : c); }
-            float map(float3 p) {
-                p.yz = rot(0.55) * p.yz;
-                p.xz = rot(uTime * 0.28) * p.xz;
+
+            float2 pick(float i, float2 a, float2 b, float2 c) { return i < 0.5 ? a : (i < 1.5 ? b : c); }
+
+            // Speaker -> encoder -> deej, 8 s each, morphing over the last ~2 s.
+            float2 map(float3 p) {
                 float k = fmod(uTime / 8.0, 3.0);
                 float i = floor(k);
                 float f = sstep(0.72, 1.0, fract(k));
-                float a = shapeWave(p);
-                float b = shapeKnob(p);
-                float c = shapeDeej(p);
-                return mix(pick(i, a, b, c), pick(fmod(i + 1.0, 3.0), a, b, c), f);
+                float2 a = shapeSpeaker(p);
+                float2 b = shapeEncoder(p);
+                float2 c = shapeDeej(p);
+                float2 cur = pick(i, a, b, c);
+                float2 nxt = pick(fmod(i + 1.0, 3.0), a, b, c);
+                return float2(mix(cur.x, nxt.x, f), f < 0.5 ? cur.y : nxt.y);
             }
             float3 nrm(float3 p) {
                 float2 e = float2(0.002, -0.002);
-                return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx));
+                return normalize(e.xyy * map(p + e.xyy).x + e.yyx * map(p + e.yyx).x + e.yxy * map(p + e.yxy).x + e.xxx * map(p + e.xxx).x);
             }
             float bayer2(float2 a) { a = floor(a); return fract(dot(a, float2(0.5, a.y * 0.75))); }
             float bayer4(float2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
@@ -254,15 +307,16 @@ public class DitherBackground : Control
                 // Skia's origin is top-left, GL's bottom-left: flip y to keep the design's orientation.
                 float2 fc = float2(fragCoord.x, uRes.y - fragCoord.y);
                 float2 uv = (fc - float2(0.5 * uRes.x, (1.0 - uCenterY) * uRes.y)) / min(uRes.x, uRes.y);
-                float3 ro = float3(0.0, 0.0, 4.2);
+                float3 ro = float3(0.0, 0.0, 5.6);
                 float3 rd = normalize(float3(uv, -1.6));
                 float t = 0.0;
                 float hit = 0.0;
-                for (int s = 0; s < 80; s++) {
-                    float d = map(ro + rd * t);
-                    if (d < 0.001) { hit = 1.0; break; }
-                    t += d * 0.85;
-                    if (t > 9.0) break;
+                float mat = 0.0;
+                for (int s = 0; s < 90; s++) {
+                    float2 h = map(ro + rd * t);
+                    if (h.x < 0.001) { hit = 1.0; mat = h.y; break; }
+                    t += h.x * 0.85;
+                    if (t > 10.0) break;
                 }
                 float L = 0.0;
                 if (hit > 0.5) {
@@ -272,7 +326,9 @@ public class DitherBackground : Control
                     float dif = max(dot(n, l), 0.0);
                     float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
                     float spec = pow(max(dot(refl(-l, n), -rd), 0.0), 24.0);
-                    L = 0.06 + 0.72 * dif + 0.35 * rim + 0.5 * spec;
+                    L = 0.05 + 0.7 * dif + 0.3 * rim + 0.5 * spec;
+                    if (mat > 2.5) L = 1.2;                    // lit LED: solid
+                    else if (mat > 1.5) L = 0.1 + 0.18 * dif;  // unlit LED: faint
                 }
                 float on = stp(bayer8(fc) + 0.5 / 64.0, L);
                 return half4(half3(uInk * on), half(on));
