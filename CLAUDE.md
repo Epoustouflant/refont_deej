@@ -13,7 +13,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 - **NAudio 2.2.1** — backend audio Windows (Core Audio / WASAPI), compilé uniquement pour la cible `-windows`
 - **PulseAudio / PipeWire via `pactl`** — backend audio Linux (aucune dépendance native, shell-out vers `pactl`)
 - **System.IO.Ports** — communication série (cross-platform : `COMx` sous Windows, `/dev/ttyACM*` / `/dev/ttyUSB*` sous Linux)
-- **Arduino C++** + Adafruit NeoPixel — firmware (inchangé, dans `code_arduino/`)
+- **Arduino C++** + Adafruit NeoPixel — firmware (dans `code_arduino/` et `code_arduino_3encodeurs/`)
 
 ## Architecture (3 projets)
 
@@ -72,7 +72,7 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `.github/workflows/release.yml` | Release `v1.0.<nb de commits>` à chaque push sur `main` (tests, publish Linux + Windows croisé, 10 dernières gardées) |
 | `scripts/install-linux.sh` | Build + installation utilisateur Linux (menu + autostart `--minimized`), `--uninstall` |
 | `src/DeejControl.App/Converters/Converters.cs` | Converters Avalonia (bool, string-eq, direction→brush…) |
-| `code_arduino/code_arduino.ino` | Firmware Arduino |
+| `code_arduino/code_arduino.ino` | Firmware Arduino : 3 encodeurs, sans pot, LEDs désactivées (`USE_LEDS 0`) ; identique à la variante ci-dessous à ce réglage près |
 | `code_arduino_3encodeurs/code_arduino_3encodeurs.ino` | Variante firmware : 3 encodeurs (CLK/DT/SW = D2-D4, D5-D7, D8-D10 → canaux 0/1/2), sans pot, LEDs WS2812B optionnelles sur D11 (`USE_LEDS`), décodage quadrature par machine à états, demi-pas par défaut (`HALF_STEP` : si le volume ne bouge qu'un cran sur deux, ou deux fois par cran, c'est ce réglage) |
 | `scripts/publish-windows.ps1` / `publish-linux.ps1` | Publication self-contained par OS |
 | `scripts/run-linux.sh` | Lanceur Linux (vérifs `pactl` + groupe `dialout`) |
@@ -93,9 +93,10 @@ Baudrate **115200 par défaut** (firmware `BAUD_RATE` et `ConfigService.CreateDe
 
 > ⚠️ Pourquoi pas 9600 : `Serial.println` bloque le firmware une fois le buffer TX (64 o) plein.
 > Une trame `P;id;val` fait ~9 octets → ~9,4 ms à 9600 baud, contre ~0,8 ms à 115200. Avec
-> plusieurs pots (le firmware par défaut en a 4, `POTS[]` A0-A3), s'ils changent tous dans le
-> même tick de `pollPot()` (20 ms), ça peut dépasser l'intervalle de poll lui-même à 9600 —
-> pendant ce blocage `pollEncoders()`/`handleSerialRx()` ne tournent plus. Si tu changes le
+> plusieurs potentiomètres (les firmwares fournis n'en ont plus, mais l'app les gère : un firmware
+> à pots est à écrire soi-même), s'ils changent tous dans le même tick de lecture (20 ms), ça peut
+> dépasser l'intervalle de poll lui-même à 9600 — pendant ce blocage la lecture des encodeurs et
+> la réception série ne tournent plus. Si tu changes le
 > firmware pour repasser à 9600, mets aussi `baudRate` à 9600 dans `config.json` (et vice-versa) : un mismatch ne plante rien, le port s'ouvre quand même, mais les trames reçues sont incompréhensibles.
 
 ## Connexion série
@@ -112,11 +113,11 @@ garde le dernier message (`DeejOrchestrator.LastStatusMessage`) et `MainViewMode
 création, comme pour `IsConnected` — sinon l'en-tête reste sur « Démarrage… » alors que la carte
 est connectée.
 
-**Reset + resynchro à la connexion (Linux).** Le firmware n'envoie un pot que quand il bouge :
+**Reset + resynchro à la connexion (Linux).** Un firmware à potentiomètres n'envoie un pot que quand il bouge :
 sans reboot de la carte, l'app ignore la position des sliders jusqu'au premier mouvement. Sous
 Linux, `open()` lève DTR et `DtrEnable=false` le rabaisse aussitôt : avec un CH340 ce glitch ne
 resette la carte qu'**une fois sur deux** (mesuré). `SerialService` fait donc une impulsion DTR
-de 50 ms explicite → reset systématique → le firmware renvoie tous les pots au boot (~1,5 s après
+de 50 ms explicite → reset systématique → il renvoie tous les pots au boot (~1,5 s après
 l'ouverture, temps du bootloader). Windows ne touche pas DTR à l'ouverture : pas d'impulsion là-bas.
 
 **Pas d'attente fixe après ouverture.** La lecture démarre tout de suite (le bruit du bootloader
@@ -233,7 +234,7 @@ cd dist/linux-x64 && chmod +x run.sh && ./run.sh
 6. **Wayland** — le chrome custom et l'OSD (positionnement absolu, click-through) sont best-effort sous Wayland ; X11 est sans souci. Le click-through de l'OSD est Windows-only (`#if WINDOWS`, P/Invoke user32).
    **OSD sous X11** : `OsdWindow` passe sa fenêtre en *override-redirect* (P/Invoke libX11, avant le premier `Show()`). Sans ça, la prévention du vol de focus de GNOME/mutter l'empile sous la fenêtre active et affiche une notification « “Window” est prêt » à chaque mouvement de slider — `ShowActivated="False"` ne l'évite pas.
 7. **Tray sous GNOME** — la `TrayIcon` Avalonia nécessite l'extension AppIndicator sur GNOME (sinon pas d'icône, mais l'app tourne quand même). Fermer la fenêtre = réduire au tray (l'app reste vivante pour écouter l'Arduino). Sans AppIndicator, la fenêtre cachée se rouvre en relançant l'app (menu / `DeejControl`) grâce à l'instance unique.
-8. **CPU au repos** — ~3 % d'un cœur, surtout la boucle de lecture série : l'implémentation Unix de `System.IO.Ports` scrute à ~1 ms tant que des trames arrivent, et un pot bruité (±2 LSB, au-dessus du `POT_MIN_CHANGE = 2` du firmware) en envoie ~10/s en continu. Levier le plus simple si besoin : monter `POT_MIN_CHANGE` dans le firmware.
+8. **CPU au repos** — ~3 % d'un cœur, surtout la boucle de lecture série : l'implémentation Unix de `System.IO.Ports` scrute à ~1 ms tant que des trames arrivent, et un pot bruité (±2 LSB, au-dessus d'un seuil de variation `POT_MIN_CHANGE = 2` côté firmware) en envoie ~10/s en continu. Levier le plus simple si besoin : monter ce seuil dans le firmware. (Les firmwares fournis n'ont plus de pot : ce point ne vaut que pour un firmware à potentiomètres.)
 
 ## Tests
 
