@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DeejControl.Views.DevicePage">
-    <Grid MaxWidth="1240" Margin="28,0,28,28" RowDefinitions="Auto,Auto,*">
+    <Grid MaxWidth="1240" Margin="28,0,28,28" RowDefinitions="Auto,Auto,*,Auto">
 
         <TextBlock Text="Appareil" Classes="h1" Margin="0,0,0,24"/>
 
@@ -91,6 +91,22 @@
                         <Button Grid.Column="2" Content="Envoyer" Command="{Binding SendSerialCommand}"/>
                     </Grid>
                 </Border>
+            </Grid>
+        </Border>
+
+        <!-- ── Version + auto-update ── -->
+        <Border Grid.Row="3" Classes="card" Padding="24,16" Margin="0,24,0,0" DataContext="{Binding Updates}">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Classes="h2" FontSize="17" Text="{Binding VersionText}"/>
+                    <TextBlock Classes="sub" FontSize="14" Text="{Binding Status}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Content="Vérifier" Command="{Binding CheckCommand}" IsVisible="{Binding IsEnabled}"/>
+                    <Button Classes="primary" Content="{Binding InstallLabel}" Command="{Binding InstallCommand}"
+                            IsVisible="{Binding ReadyToInstall}"
+                            ToolTip.Tip="Ferme l'app, installe la nouvelle version et la relance"/>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

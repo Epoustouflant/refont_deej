@@ -14,7 +14,10 @@ public partial class App : Application
     private MainViewModel? _vm;
     private MainWindow? _mainWindow;
     private TrayIcon? _tray;
+    private AppUpdater? _updater;
     private bool _exiting;
+    // Read by the updater's worker thread: install right away only while nobody looks at the window.
+    private volatile bool _windowVisible;
 
     // Built by StartCore() (from Program.Main, before Avalonia exists), then adopted by the UI.
     private static DeejOrchestrator? s_orchestrator;
@@ -67,6 +70,11 @@ public partial class App : Application
                 s_osd!.MarkUiReady();
                 _vm = new MainViewModel(s_orchestrator!);
                 _ = _vm.InitializeAsync(s_coreInit);
+
+                // Auto-update from the GitHub releases (null for dev builds / DEEJ_NO_UPDATE=1).
+                _updater = AppUpdater.TryCreate();
+                _vm.Updates = new UpdateViewModel(_updater);
+                _updater?.Start(() => _windowVisible, _ => Dispatcher.UIThread.Post(ExitApp));
 
                 // The main window is only built the first time it's shown (tray, relaunch, or
                 // no --minimized flag): at login nobody is looking at it.
@@ -121,7 +129,9 @@ public partial class App : Application
         // Cancel the real close — hide to tray instead.
         e.Cancel = true;
         _mainWindow?.Hide();
+        _windowVisible = false;
         if (_vm != null) _vm.UiVisible = false;
+        _updater?.OnWindowHidden();
     }
 
     private void ShowWindow()
@@ -138,6 +148,7 @@ public partial class App : Application
             if (_mainWindow.WindowState == WindowState.Minimized)
                 _mainWindow.WindowState = WindowState.Normal;
             _mainWindow.Activate();
+            _windowVisible = true;
             _vm.UiVisible = true;
         });
     }
@@ -151,6 +162,7 @@ public partial class App : Application
             _tray.Dispose();
             _tray = null;
         }
+        _updater?.Dispose();
         _vm?.Dispose();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.Shutdown();

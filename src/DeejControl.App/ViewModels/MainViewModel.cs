@@ -112,6 +112,9 @@ public class MainViewModel : ObservableObject, IDisposable
         ? $"{Config.Config.ComPort} · {Config.Config.BaudRate} bauds"
         : StatusMessage;
 
+    /// <summary>Version + auto-update (Appareil tab). Set by App before the window exists.</summary>
+    public UpdateViewModel Updates { get; set; } = new(null);
+
     public ICommand ReconnectCommand    { get; }
     public ICommand DisconnectCommand   { get; }
     public ICommand RefreshPortsCommand { get; }

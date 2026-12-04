@@ -4,6 +4,9 @@
 # dist/win-x64/DeejControl.exe is what the desktop shortcut (hence Windows search) and the
 # "Deej Autostart" scheduled task launch, so publishing here is what updates the app the user
 # actually runs. A running instance locks the exe, so it's stopped first and relaunched after.
+#
+# From then on the app updates itself in place from the GitHub releases published on every
+# merge to main (see AppUpdater): this script is only needed once, or to test a local build.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $proj = Join-Path $root 'src/DeejControl.App/DeejControl.App.csproj'
@@ -18,7 +21,7 @@ if ($running) {
     $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 }
 
-dotnet publish $proj -c Release -f net10.0-windows -r win-x64 --self-contained true -o $out
+dotnet publish $proj -c Release -f net10.0-windows -r win-x64 --self-contained true -p:DeejAutoUpdate=true -o $out
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)" }
 
 Write-Host ""
