@@ -62,3 +62,7 @@ config.json
 *.d
 *.bak
 *~
+
+# Résidus d'outils (export Claude Design, répertoire courant de Claude Code)
+_design_bundle/
+tmpclaude-*

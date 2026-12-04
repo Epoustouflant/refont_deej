@@ -1,7 +1,7 @@
-# Projet : Contrôleur de volume Windows type Deej (version custom)
+# Projet : Contrôleur de volume type Deej (version custom)
 
 ## Objectif
-Créer une application Windows permettant de contrôler le volume (et mute) par application ou master via un Arduino connecté en USB (port série).
+Créer une application desktop (Windows et Linux) permettant de contrôler le volume (et mute) par application ou master via un Arduino connecté en USB (port série).
 
 Fonctionnalités principales :
 - Support des potentiomètres ET des encodeurs rotatifs (configurable par canal)
@@ -12,16 +12,16 @@ Fonctionnalités principales :
   - Rouge = mute
   - Éteint = aucune cible contrôlable
 
-Cible : Windows uniquement.
+Cible : Windows et Linux (Ubuntu), depuis une seule base de code.
 
 ---
 
 # Stack technique
 
 ## PC
-- Langage : C# (.NET 8)
-- UI : WPF
-- Audio : NAudio (Core Audio / Audio Sessions Windows)
+- Langage : C# (.NET 10)
+- UI : Avalonia 11 (cross-platform)
+- Audio : NAudio (Core Audio / WASAPI) sous Windows ; PulseAudio / PipeWire via `pactl` sous Linux
 - Communication série : System.IO.Ports.SerialPort
 - Configuration : JSON (System.Text.Json)
 
@@ -140,8 +140,7 @@ Mise à jour :
 
 # Protocole série
 
-Baudrate recommandé :
-9600
+Baudrate : 115200 (même valeur côté firmware et dans `config.json`)
 
 Séparateur :
 newline (\n)
@@ -188,7 +187,7 @@ Exemple :
 
 {
   "comPort": "COM4",
-  "baudRate": 9600,
+  "baudRate": 115200,
   "osd": { "enabled": true, "timeoutMs": 1000 },
   "channels": [
     {
@@ -234,7 +233,7 @@ Responsable de :
 
 ### SerialService
 Responsable de :
-- ouvrir le port COM
+- ouvrir le port série (COMx / /dev/ttyACM*)
 - lire en continu
 - parser les messages
 - émettre des événements :
@@ -352,7 +351,7 @@ Doit fonctionner correctement si :
 
 # Résultat attendu
 
-Application Windows capable de remplacer Deej avec :
+Application Windows et Linux capable de remplacer Deej avec :
 - encodeurs
 - mute click
 - OSD propre
