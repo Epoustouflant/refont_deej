@@ -22,10 +22,26 @@ public class DeejOrchestrator : IDisposable
     private readonly object _potSyncLock = new();
 
     public event Action<bool>? ConnectionStatusChanged;
-    public event Action<string>? StatusMessageChanged;
     public event Action<string>? DebugLog;
 
+    /// <summary>Status messages (connexion, init…). Raised from background threads.</summary>
+    public event Action<string>? StatusMessageChanged;
+    private volatile string? _lastStatusMessage;
+
+    /// <summary>Last message raised through <see cref="StatusMessageChanged"/>. The core starts
+    /// before Avalonia (App.StartCore) and the UI subscribes only once the framework is up; at
+    /// login on a loaded PC that can take longer than the link (Windows: no reset, ready ~2 s
+    /// after opening), so "Connecté sur …" was raised with no one listening and the header kept
+    /// its initial "Démarrage…". The UI seeds itself from this.</summary>
+    public string? LastStatusMessage => _lastStatusMessage;
+
     public bool IsConnected => _serialService.IsConnected;
+
+    private void RaiseStatus(string message)
+    {
+        _lastStatusMessage = message; // before the event, so a late subscriber never reads an older one
+        StatusMessageChanged?.Invoke(message);
+    }
 
     public DeejOrchestrator(IAudioService audioService, IOsdService osdService)
     {
@@ -63,10 +79,10 @@ public class DeejOrchestrator : IDisposable
     {
         try
         {
-            StatusMessageChanged?.Invoke("Initialisation de l'audio…");
+            RaiseStatus("Initialisation de l'audio…");
             _audioService.Initialize();
 
-            StatusMessageChanged?.Invoke("Chargement de la configuration…");
+            RaiseStatus("Chargement de la configuration…");
             await _configService.LoadConfigAsync();
 
             _ledController.Start();
@@ -76,7 +92,7 @@ public class DeejOrchestrator : IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessageChanged?.Invoke($"Erreur d'initialisation : {ex.Message}");
+            RaiseStatus($"Erreur d'initialisation : {ex.Message}");
             throw;
         }
     }
@@ -84,7 +100,7 @@ public class DeejOrchestrator : IDisposable
     /// <summary>Manually (re)connects to a specific port/baud, e.g. from the Connection page.</summary>
     public Task StartAsync(string port, int baud)
     {
-        StatusMessageChanged?.Invoke($"Connexion à {port}…");
+        RaiseStatus($"Connexion à {port}…");
         return _serialService.StartAsync(port, baud);
     }
 
@@ -92,7 +108,7 @@ public class DeejOrchestrator : IDisposable
     /// disconnected) so it resumes instantly if the link comes back.</summary>
     public async Task StopAsync()
     {
-        StatusMessageChanged?.Invoke("Déconnexion…");
+        RaiseStatus("Déconnexion…");
         await _serialService.StopAsync();
     }
 
@@ -291,7 +307,7 @@ public class DeejOrchestrator : IDisposable
 
     private void OnSerialStatusChanged(string message)
     {
-        StatusMessageChanged?.Invoke(message);
+        RaiseStatus(message);
     }
 
     private void OnRawLineReceived(string line)

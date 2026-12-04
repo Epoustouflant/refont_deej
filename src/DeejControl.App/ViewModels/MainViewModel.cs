@@ -226,8 +226,10 @@ public class MainViewModel : ObservableObject, IDisposable
         _orchestrator.ConnectionStatusChanged += OnConnectionStatusChanged;
         _orchestrator.StatusMessageChanged    += OnStatusMessageChanged;
         _orchestrator.DebugLog                += OnDebugLog;
-        // The serial link starts before this VM exists and may already be up.
+        // The serial link starts before this VM exists and may already be up: catch up on both
+        // the state and the last status text (otherwise the header stays on "Démarrage…").
         IsConnected = _orchestrator.IsConnected;
+        if (_orchestrator.LastStatusMessage is { } lastStatus) StatusMessage = lastStatus;
 
         // 5 Hz: fast enough for the faders to follow an encoder being turned. Skipped while
         // the window is hidden (see UiVisible).
