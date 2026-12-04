@@ -1,6 +1,6 @@
 # refont_deej
 
-Contrôleur de volume **cross-platform (Windows + Linux/Ubuntu)** en Avalonia pour piloter le son par canal via Arduino (potentiomètres / encodeurs), avec OSD et LEDs. Une seule base de code, l'UI est partagée ; seule la couche audio diffère selon l'OS et est choisie au runtime.
+Contrôleur de volume **cross-platform (Windows + Linux/Ubuntu)** en Avalonia pour piloter le son par canal via Arduino (potentiomètres / encodeurs), avec OSD et LEDs. L'originalité par rapport à [deej](https://github.com/omriharel/deej) : le support des **encodeurs rotatifs** (click = mute, LED par canal) en plus des potentiomètres, le tout configurable dans l'app. Une seule base de code, l'UI est partagée ; seule la couche audio diffère selon l'OS et est choisie au runtime.
 
 ## Stack
 
@@ -64,16 +64,18 @@ Ce qu'il fait :
 
 Au quotidien : l'app tourne en tray ; l'entrée de menu « deej·studio » (ou relancer
 `DeejControl`) ré-affiche la fenêtre de l'instance déjà lancée — une seule instance par
-utilisateur. Fermer la fenêtre la renvoie dans le tray ; « Exit » dans le menu du tray quitte.
+utilisateur. Fermer la fenêtre la renvoie dans le tray ; « Quitter » dans le menu du tray quitte.
 
 Démarrage : le port série est ouvert ~0,1 s après le lancement, avant même l'interface ;
 l'Arduino est redémarré à la connexion pour qu'il renvoie la position de tous les sliders, et les
 volumes sont appliqués ~1,6 s après le lancement (dont ~1,5 s de bootloader Arduino).
 
 Dépannage : `DEEJ_DEBUG=1 ~/.local/opt/DeejControl/DeejControl` affiche le journal de l'onglet
-Monitor sur la console (arrêter d'abord l'instance du tray, sinon ce lancement ne fait que
+Moniteur série de l'onglet Appareil sur la console (arrêter d'abord l'instance du tray, sinon ce lancement ne fait que
 ré-afficher sa fenêtre). Lancée par l'autostart, la sortie console de l'app va dans le journal :
 `journalctl --user -u app-deejcontrol@autostart.service`.
+
+Sous Windows, `scripts/publish-windows.ps1` publie dans `dist/win-x64/` après avoir arrêté puis relancé l'instance en cours.
 
 ## Releases et mise à jour automatique
 
@@ -109,6 +111,24 @@ Le fichier `config.json` pilote le port série, l'OSD et les canaux. Il est dans
 utilisateur (créé avec des valeurs par défaut au premier lancement) :
 Windows `%APPDATA%\DeejControl\config.json`, Linux `~/.config/DeejControl/config.json`.
 
+L'application a trois onglets : **Mixer** (un fader par canal, déplaçable à la souris pour les
+encodeurs), **Assignations** (éditeur des canaux et des applis audio détectées) et **Appareil**
+(port série, débit, Reconnecter/Déconnecter, moniteur série, version et mise à jour). Les canaux
+se règlent dans Assignations ; le fichier n'a pas besoin d'être édité à la main.
+
+Champs d'un canal :
+
+| Champ | Valeurs |
+|-------|---------|
+| `id` | doit correspondre à l'`id` envoyé par l'Arduino |
+| `targetType` | `master` (volume général), `process` (une appli, nom du process sans `.exe` dans `target`) ou `others` (toutes les sessions non pilotées par un autre canal, `target` vide, comme `deej.unmapped`) |
+| `input` | `encoder` ou `pot` |
+| `step` | pourcentage par cran d'encodeur (> 0) |
+| `invert` | `true` pour inverser le sens d'un potentiomètre |
+| `ledMode` | `session` ou `process` (voir « Modes LED ») |
+
+Les noms de `target` peuvent différer entre OS (`chrome` / `chromium`) : la config est par machine.
+
 Base recommandée :
 
 ```json
@@ -141,6 +161,8 @@ Base recommandée :
 }
 ```
 
+Un exemple à trois canaux est dans `config.example.json`.
+
 ## Protocole série
 
 Arduino -> PC :
@@ -153,6 +175,10 @@ PC -> Arduino :
 
 - `L;<channelId>;<state>`
 - `state`: `0=Off`, `1=Green`, `2=Red`
+
+Débit : 115200 par défaut, côté firmware (`BAUD_RATE`) comme dans `config.json` (`baudRate`) :
+les deux doivent rester alignés. Au démarrage de la connexion sous Linux, l'app fait une impulsion
+DTR de 50 ms pour redémarrer la carte, qui renvoie alors la position de tous les pots.
 
 ## Modes LED
 
@@ -177,6 +203,8 @@ DeejControl.Core (net10.0)            # cerveau portable, aucune dépendance UI/
 ├── DeejOrchestrator                  # logique centrale
 ├── SerialService                     # communication Arduino
 ├── ConfigService                     # config.json
+├── PotSmoother / EncoderVolumeTracker # filtrage pot, cache encodeur
+├── UpdatePlanner / UpdateService     # choix et téléchargement des mises à jour
 ├── LedController                     # MAJ LEDs (10 Hz)
 ├── IAudioService / IOsdService       # interfaces (injectées)
 └── AudioStateHelper                  # règles volume/LED partagées
@@ -187,8 +215,9 @@ DeejControl.Audio (net10.0 ; net10.0-windows)
 └── AudioServiceFactory  (choix runtime)
 
 DeejControl.App (Avalonia, net10.0 ; net10.0-windows)
-├── MainWindow + Views/ (Mixer, Channels, Connection, Monitor, OSD)
+├── MainWindow + Views/ (MixerPage, AssignPage, DevicePage, OsdWindow)
 ├── ViewModels/ (MVVM)
+├── Services/ (OSD, instance unique, mise à jour auto)
 └── App.axaml.cs (composition root + TrayIcon)
 ```
 
@@ -198,46 +227,41 @@ DeejControl.App (Avalonia, net10.0 ; net10.0-windows)
 - pactl / pulseaudio-utils (audio Linux, fourni par le système)
 - System.IO.Ports (communication série)
 - System.Text.Json (configuration)
+- xUnit (tests de `DeejControl.Core`)
 
-## Test
+## Tests
 
-1. **Sans Arduino** : L'application démarre et affiche les canaux configurés
-2. **Avec Arduino** : Connecter via le bouton "Connect"
-3. **Test volume master** : Fonctionne immédiatement
-4. **Test applications** : Lancer Chrome, Discord, etc.
+Tests unitaires du cœur (`PotSmoother`, `EncoderVolumeTracker`, `AudioStateHelper`, `ConfigService`,
+mise à jour automatique) :
+```bash
+dotnet test src/DeejControl.Core.Tests/DeejControl.Core.Tests.csproj
+```
+Audio, série et UI n'ont pas de tests automatisés. À la main :
+
+1. **Sans Arduino** : l'application démarre et affiche les canaux configurés
+2. **Avec Arduino** : la connexion se fait toute seule (nouvelle tentative toutes les 3 s) ; sinon onglet Appareil → Reconnecter
+3. **Volume master** : fonctionne immédiatement
+4. **Applications** : lancer Chrome, Discord, etc. et jouer du son
 
 ## Troubleshooting
 
 ### Erreurs communes
-- **Port série introuvable** : Vérifier COM port dans Device Manager
-- **Pas de sessions audio** : Lancer l'application cible et jouer du son
-- **LEDs ne s'allument pas** : Vérifier le mode LED (session vs process)
+- **Port série introuvable** : onglet Appareil → « Chercher les ports » (Gestionnaire de périphériques sous Windows, `ls /dev/serial/by-id/` sous Linux)
+- **Pas de sessions audio** : lancer l'application cible et jouer du son
+- **LEDs ne s'allument pas** : vérifier le mode LED (session vs process)
+- **Volume qui ne bouge qu'un cran sur deux (encodeur)** : réglage `HALF_STEP` du firmware
 
 ### Logs
-- Onglet "Serial Monitor" pour voir les événements
-- Messages d'état dans la barre de statut
+- Onglet « Appareil » : moniteur série (trames reçues et envoyées)
+- Messages d'état dans l'en-tête de la fenêtre
 
-## Code Arduino (exemple basique)
+## Firmware Arduino
 
-```cpp
-// Exemple minimal Arduino
-void setup() {
-  Serial.begin(115200); // doit correspondre à baudRate dans config.json
-}
-
-void loop() {
-  // Lecture encodeur, envoi E;0;1 ou E;0;-1
-  // Lecture bouton, envoi C;0
-  // Lecture LED : L;0;1 -> allumer LED verte
-}
-```
-
-## Prochaines étapes
-
-1. **Hardware** : Câbler Arduino avec encodeurs/potentiomètres
-2. **Code Arduino** : Implémenter lecture hardware + communication
-3. **Test complet** : Validation avec setup physique
-4. **Optimisations** : Accélération encodeur, amélioration filtrage
+Deux sketches, dans `code_arduino/` et `code_arduino_3encodeurs/`. Ils sont identiques à un
+réglage près : trois encodeurs (CLK/DT/SW = D2-D4, D5-D7, D8-D10 → canaux 0/1/2), sans
+potentiomètre, avec LEDs WS2812B sur D11 désactivées dans le premier (`USE_LEDS 0`) et activées
+dans le second (`USE_LEDS 1`). Broches, débit (`BAUD_RATE`), sens de chaque encodeur (`reverse`)
+et `HALF_STEP` se règlent en tête de fichier. Bibliothèque requise pour les LEDs : Adafruit NeoPixel.
 
 ---
 
