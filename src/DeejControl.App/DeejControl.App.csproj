@@ -15,6 +15,29 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
+  <!-- Version = 1.0.<number of commits of HEAD>, computed the same way by CI (release tag
+       v1.0.N) and by local builds. The auto-updater compares it with the latest release: a
+       build from a branch ahead of main is never replaced by an older main. Override with
+       -p:DeejBuildNumber=N; 0 when git isn't available. -->
+  <Target Name="DeejComputeVersion" BeforeTargets="GetAssemblyVersion">
+    <Exec Condition="'$(DeejBuildNumber)' == ''" Command="git rev-list --count HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="DeejGitCount" />
+      <Output TaskParameter="ExitCode" PropertyName="DeejGitExit" />
+    </Exec>
+    <PropertyGroup>
+      <DeejBuildNumber Condition="'$(DeejBuildNumber)' == '' And '$(DeejGitExit)' == '0'">$(DeejGitCount.Trim())</DeejBuildNumber>
+      <DeejBuildNumber Condition="'$(DeejBuildNumber)' == ''">0</DeejBuildNumber>
+      <Version>1.0.$(DeejBuildNumber)</Version>
+      <InformationalVersion>1.0.$(DeejBuildNumber)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Only builds published with -p:DeejAutoUpdate=true (CI releases, install scripts) update
+       themselves; `dotnet run` / a plain build never touch their own bin/ (see AppUpdater). -->
+  <ItemGroup Condition="'$(DeejAutoUpdate)' == 'true'">
+    <AssemblyMetadata Include="DeejAutoUpdate" Value="true" />
+  </ItemGroup>
+
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
   </ItemGroup>

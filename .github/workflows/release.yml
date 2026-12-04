@@ -1,0 +1,93 @@
+# Publishes a release on every push to main (i.e. every merged fil), which installed apps pick
+# up by themselves (src/DeejControl.App/Services/AppUpdater.cs).
+#
+# Version = 1.0.<number of commits of HEAD>, the same number local builds compute
+# (DeejControl.App.csproj), tag v1.0.<n>. Assets: DeejControl-linux-x64.tar.gz and
+# DeejControl-win-x64.zip (self-contained, ReadyToRun; Windows is cross-compiled from Linux).
+# GitHub stores a SHA-256 digest per asset, which the updater checks before installing.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  AVALONIA_TELEMETRY_OPTOUT: "1"
+  KEEP_RELEASES: "10"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version is the commit count
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Version
+        id: v
+        run: |
+          n=$(git rev-list --count HEAD)
+          echo "number=$n" >> "$GITHUB_OUTPUT"
+          echo "tag=v1.0.$n" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v1.0.$n" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag v1.0.$n already exists: nothing to publish"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tests
+        if: steps.v.outputs.exists == 'false'
+        run: dotnet test src/DeejControl.Core.Tests/DeejControl.Core.Tests.csproj -c Release
+
+      - name: Publish
+        if: steps.v.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          proj=src/DeejControl.App/DeejControl.App.csproj
+          common=(-c Release --self-contained true -p:DeejAutoUpdate=true -p:DeejBuildNumber=${{ steps.v.outputs.number }})
+          dotnet publish "$proj" -f net10.0         -r linux-x64 "${common[@]}" -o out/linux-x64
+          dotnet publish "$proj" -f net10.0-windows -r win-x64   "${common[@]}" -o out/win-x64
+          mkdir -p dist
+          chmod +x out/linux-x64/DeejControl
+          (cd out/linux-x64 && tar -czf ../../dist/DeejControl-linux-x64.tar.gz -- *)
+          (cd out/win-x64 && zip -qr ../../dist/DeejControl-win-x64.zip .)
+          ls -la dist
+
+      - name: Release
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -euo pipefail
+          prev=$(git tag --list 'v1.0.*' --sort=-v:refname | head -n1)
+          if [ -n "$prev" ]; then
+            notes=$(git log --no-merges --format='- %s' "$prev..HEAD")
+          else
+            notes=$(git log --no-merges --format='- %s' -n 20)
+          fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "deej·studio ${TAG#v}" --notes "${notes:-- (pas de nouveau commit)}"
+
+      - name: Prune old releases
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq "sort_by(.createdAt) | reverse | .[${KEEP_RELEASES}:][].tagName" |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done

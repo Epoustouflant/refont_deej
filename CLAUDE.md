@@ -67,6 +67,9 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.App/ViewModels/MainViewModel.cs` | MVVM (commandes, états, timer UI 500 ms) |
 | `src/DeejControl.App/Services/AvaloniaOsdService.cs` | Implémentation OSD (overlay bas-droite) ; ignore les appels avant `MarkUiReady()` |
 | `src/DeejControl.App/Services/SingleInstance.cs` | Instance unique par utilisateur (named pipe) ; un 2e lancement ré-affiche la fenêtre |
+| `src/DeejControl.Core/Services/UpdatePlanner.cs` / `UpdateService.cs` | Mise à jour auto, partie testée : choix de l'archive d'une release GitHub selon la version et le RID ; requête `releases/latest` (ETag, jeton facultatif), téléchargement, contrôle SHA-256, extraction |
+| `src/DeejControl.App/Services/AppUpdater.cs` | Mise à jour auto, partie app : boucle (15 s puis 10 min), installation quand la fenêtre est cachée, script détaché qui échange `<install>` et `<install>.update` puis relance (Linux : `sh` dans un scope `systemd-run --user` ; Windows : PowerShell) |
+| `.github/workflows/release.yml` | Release `v1.0.<nb de commits>` à chaque push sur `main` (tests, publish Linux + Windows croisé, 10 dernières gardées) |
 | `scripts/install-linux.sh` | Build + installation utilisateur Linux (menu + autostart `--minimized`), `--uninstall` |
 | `src/DeejControl.App/Converters/Converters.cs` | Converters Avalonia (bool, string-eq, direction→brush…) |
 | `code_arduino/code_arduino.ino` | Firmware Arduino |
@@ -198,6 +201,18 @@ sudo usermod -aG dialout $USER            # accès au port série, puis re-login
 cd dist/linux-x64 && chmod +x run.sh && ./run.sh
 ```
 `run.sh` vérifie `pactl` + `dialout` et lance `./DeejControl`.
+
+### Releases et mise à jour automatique
+- Version = `1.0.<git rev-list --count HEAD>`, calculée par la cible `DeejComputeVersion` de
+  `DeejControl.App.csproj` (`-p:DeejBuildNumber=N` pour forcer) ; CI et builds locales donnent
+  le même numéro pour le même commit. Ne pas réécrire l'historique de `main` : le compte baisserait
+  et les apps installées ignoreraient les releases jusqu'à le dépasser.
+- Seules les builds publiées avec `-p:DeejAutoUpdate=true` (CI, `install-linux.sh`,
+  `publish-windows.ps1`) se mettent à jour (attribut `AssemblyMetadata("DeejAutoUpdate")`).
+  `DEEJ_NO_UPDATE=1` coupe. Dépôt privé : jeton dans `update-token` à côté de `config.json`.
+- Le dossier parent de l'installation doit être inscriptible (sinon mise à jour désactivée).
+- Linux : le script passe par `systemd-run --user --scope` parce que l'app lancée par GNOME vit
+  dans une unité systemd qui tue tout son cgroup quand le processus principal quitte.
 
 ## Points importants pour debugger
 

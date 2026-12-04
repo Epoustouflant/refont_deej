@@ -58,7 +58,9 @@ Ce qu'il fait :
    `--minimized` : **directement dans le tray, sans fenêtre** ;
 6. lance l'app tout de suite (pas besoin de se reconnecter).
 
-**Mettre à jour** après une modification du code : relancer `scripts/install-linux.sh`.
+**Mettre à jour** : rien à faire, l'app se met à jour toute seule à chaque fusion dans `main`
+(voir « Releases et mise à jour automatique »). Relancer `scripts/install-linux.sh` sert seulement
+à installer une première fois ou à tester une build locale.
 
 Au quotidien : l'app tourne en tray ; l'entrée de menu « deej·studio » (ou relancer
 `DeejControl`) ré-affiche la fenêtre de l'instance déjà lancée — une seule instance par
@@ -72,6 +74,34 @@ Dépannage : `DEEJ_DEBUG=1 ~/.local/opt/DeejControl/DeejControl` affiche le jour
 Monitor sur la console (arrêter d'abord l'instance du tray, sinon ce lancement ne fait que
 ré-afficher sa fenêtre). Lancée par l'autostart, la sortie console de l'app va dans le journal :
 `journalctl --user -u app-deejcontrol@autostart.service`.
+
+## Releases et mise à jour automatique
+
+À chaque push sur `main` (chaque fil fusionné), `.github/workflows/release.yml` lance les tests,
+publie les deux builds (Linux et Windows, self-contained, ReadyToRun) et crée la release
+`v1.0.<n>` sur GitHub, où `n` est le nombre de commits de `main`. Les dix dernières releases sont
+gardées.
+
+L'app installée (par `scripts/install-linux.sh` ou `scripts/publish-windows.ps1`, ou extraite
+d'une release) regarde la dernière release 15 s après son lancement puis toutes les 10 min.
+Une version plus récente est téléchargée, vérifiée (SHA-256 fourni par GitHub) et extraite à côté
+du dossier d'installation (`<dossier>.update`), puis installée :
+- tout de suite si la fenêtre est fermée (app dans le tray) : l'app quitte, un petit script
+  échange les dossiers et la relance en `--minimized` (quelques secondes, l'Arduino est resynchronisé
+  à la reconnexion) ;
+- sinon au prochain passage dans le tray, ou par le bouton de l'onglet Appareil, qui affiche aussi
+  la version en cours et l'état de la mise à jour.
+
+L'emplacement d'installation ne change pas (raccourcis, autostart et tâche planifiée restent
+valables). Une build locale a pour version le nombre de commits de sa branche : une build d'un fil
+en avance sur `main` n'est pas remplacée tant que `main` ne l'a pas rattrapée.
+
+- Dépôt privé : l'app a besoin d'un jeton GitHub en lecture (fine-grained, « Contents: Read-only »
+  sur ce dépôt), dans le fichier `update-token` à côté de `config.json`
+  (`%APPDATA%\DeejControl\update-token`, `~/.config/DeejControl/update-token`) ou dans
+  `DEEJ_UPDATE_TOKEN`. Dépôt public : rien à faire.
+- `DEEJ_NO_UPDATE=1` coupe la mise à jour. `dotnet run` et les builds sans `-p:DeejAutoUpdate=true`
+  ne se mettent jamais à jour.
 
 ## Configuration
 

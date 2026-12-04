@@ -6,6 +6,10 @@
 #
 #   scripts/install-linux.sh              build + install (re-run to update)
 #   scripts/install-linux.sh --uninstall  remove everything above (config.json is kept)
+#
+# The installed app then updates itself from the GitHub releases published on every merge
+# to main (see AppUpdater). Its version is the commit count of the checkout it was built from,
+# so a build from a branch ahead of main is kept until main catches up.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,7 +48,7 @@ id -nG "$USER" | grep -qw dialout || echo "[deej] Warning: not in 'dialout' — 
 BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 "$DOTNET" publish "$ROOT/src/DeejControl.App/DeejControl.App.csproj" \
-  -c Release -f net10.0 -r linux-x64 --self-contained true -o "$BUILD_DIR" --nologo
+  -c Release -f net10.0 -r linux-x64 --self-contained true -p:DeejAutoUpdate=true -o "$BUILD_DIR" --nologo
 
 stop_running
 rm -rf "$APP_DIR"
