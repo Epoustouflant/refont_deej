@@ -104,6 +104,10 @@ lance cette boucle automatiquement à la fin de `InitializeAsync()` avec le port
 config : l'app se (re)connecte donc toute seule au démarrage. Les boutons Reconnecter/Déconnecter de
 l'onglet Appareil ne font que (re)démarrer/arrêter cette boucle (Reconnecter enregistre d'abord le
 port/débit choisis dans la config). Le statut affiché (en-tête) vient de `SerialService.StatusChanged`.
+Ce statut part souvent avant que l'UI existe (le cœur démarre avant Avalonia) : l'orchestrateur
+garde le dernier message (`DeejOrchestrator.LastStatusMessage`) et `MainViewModel` s'en sert à sa
+création, comme pour `IsConnected` — sinon l'en-tête reste sur « Démarrage… » alors que la carte
+est connectée.
 
 **Reset + resynchro à la connexion (Linux).** Le firmware n'envoie un pot que quand il bouge :
 sans reboot de la carte, l'app ignore la position des sliders jusqu'au premier mouvement. Sous
