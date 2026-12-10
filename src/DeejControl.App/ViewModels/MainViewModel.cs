@@ -146,11 +146,15 @@ public class MainViewModel : ObservableObject, IDisposable
             await Config.SaveConfigAsync();
         }
         catch (Exception ex) { StatusMessage = $"Erreur d'enregistrement : {ex.Message}"; }
-        var error = await Task.Run(() => AutostartService.Apply(value));
+        ShowStartWithSystemResult(await Task.Run(() => AutostartService.Apply(value)));
+    }
+
+    /// <summary>Result of <see cref="AutostartService.Apply"/> (null = fine), shown under the
+    /// switch — also for the sync done at startup, whose failure was otherwise invisible.</summary>
+    public void ShowStartWithSystemResult(string? error) =>
         StartWithSystemNote = error == null
             ? AutostartService.UnavailableReason ?? StartWithSystemHint
             : $"Échec : {error}";
-    }
 
     /// <summary>Version + auto-update (Appareil tab). Set by App before the window exists.</summary>
     public UpdateViewModel Updates { get; set; } = new(null);

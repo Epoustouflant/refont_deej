@@ -74,8 +74,12 @@ public partial class App : Application
                 // Start with the system: (re)register this binary per config.json once it's
                 // loaded — creates the entry on first run, follows the app if it moved.
                 var orchestrator = s_orchestrator!;
-                _ = s_coreInit.ContinueWith(
-                    _ => AutostartService.Apply(orchestrator.GetConfigService().Config.StartWithSystem),
+                var vm = _vm;
+                _ = s_coreInit.ContinueWith(_ =>
+                    {
+                        var error = AutostartService.Apply(orchestrator.GetConfigService().Config.StartWithSystem);
+                        Dispatcher.UIThread.Post(() => vm.ShowStartWithSystemResult(error));
+                    },
                     TaskScheduler.Default);
 
                 // Auto-update from the GitHub releases (null for dev builds / DEEJ_NO_UPDATE=1).
