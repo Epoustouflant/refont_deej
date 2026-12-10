@@ -12,8 +12,10 @@ public static class SingleInstance
 {
     private static readonly string PipeName = $"DeejControl-{Environment.UserName}";
 
-    /// <summary>True if another instance is running and was asked to show itself.</summary>
-    public static bool TryActivateExisting()
+    /// <summary>True if another instance is running; it is asked to show its window unless
+    /// <paramref name="showWindow"/> is false (a login autostart finding the app already
+    /// running, e.g. started by an older scheduled task, must not pop the window open).</summary>
+    public static bool TryActivateExisting(bool showWindow = true)
     {
         try
         {
@@ -21,7 +23,7 @@ public static class SingleInstance
             // Timeout 0 = a single attempt: this runs on every startup, so no instance running
             // (the normal case) must not cost a retry loop.
             client.Connect(0);
-            client.WriteByte(1);
+            client.WriteByte(showWindow ? (byte)1 : (byte)0);
             return true;
         }
         catch
@@ -43,8 +45,8 @@ public static class SingleInstance
                         PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
                         PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     await server.WaitForConnectionAsync().ConfigureAwait(false);
-                    server.ReadByte();
-                    onActivate();
+                    if (server.ReadByte() == 1)
+                        onActivate();
                 }
                 catch (Exception ex)
                 {

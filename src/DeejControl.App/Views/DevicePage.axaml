@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DeejControl.Views.DevicePage">
-    <Grid MaxWidth="1240" Margin="28,0,28,28" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid MaxWidth="1240" Margin="28,0,28,28" RowDefinitions="Auto,Auto,*,Auto,Auto">
 
         <TextBlock Text="Appareil" Classes="h1" Margin="0,0,0,24"/>
 
@@ -107,6 +107,19 @@
                             IsVisible="{Binding ReadyToInstall}"
                             ToolTip.Tip="Ferme l'app, installe la nouvelle version et la relance"/>
                 </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ── Start with the system ── -->
+        <Border Grid.Row="4" Classes="card" Padding="24,16" Margin="0,24,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Classes="h2" FontSize="17" Text="Lancer au démarrage de l'ordinateur"/>
+                    <TextBlock Classes="sub" FontSize="14" Text="{Binding StartWithSystemNote}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <ToggleButton Grid.Column="1" Theme="{StaticResource Switch}" VerticalAlignment="Center"
+                              IsChecked="{Binding StartWithSystem}" IsEnabled="{Binding StartWithSystemAvailable}"
+                              ToolTip.Tip="Lancer deej en arrière-plan à l'ouverture de session"/>
             </Grid>
         </Border>
     </Grid>

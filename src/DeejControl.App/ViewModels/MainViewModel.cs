@@ -112,6 +112,46 @@ public class MainViewModel : ObservableObject, IDisposable
         ? $"{Config.Config.ComPort} · {Config.Config.BaudRate} bauds"
         : StatusMessage;
 
+    // ── Start with the system (Appareil tab, see AutostartService) ──
+    private bool _startWithSystem = true;
+    public bool StartWithSystem
+    {
+        get => _startWithSystem;
+        set
+        {
+            if (!SetProperty(ref _startWithSystem, value)) return;
+            if (Config.Config.StartWithSystem == value) return; // just reloaded from config
+            _ = SaveStartWithSystemAsync(value);
+        }
+    }
+
+    public bool StartWithSystemAvailable => AutostartService.IsAvailable;
+
+    private string _startWithSystemNote = AutostartService.UnavailableReason ?? StartWithSystemHint;
+    public string StartWithSystemNote
+    {
+        get => _startWithSystemNote;
+        private set => SetProperty(ref _startWithSystemNote, value);
+    }
+
+    private const string StartWithSystemHint = "À l'ouverture de session, l'app démarre dans la zone de notification, sans fenêtre";
+
+    private async Task SaveStartWithSystemAsync(bool value)
+    {
+        try
+        {
+            var next = Config.Config.Clone();
+            next.StartWithSystem = value;
+            Config.UpdateConfig(next);
+            await Config.SaveConfigAsync();
+        }
+        catch (Exception ex) { StatusMessage = $"Erreur d'enregistrement : {ex.Message}"; }
+        var error = await Task.Run(() => AutostartService.Apply(value));
+        StartWithSystemNote = error == null
+            ? AutostartService.UnavailableReason ?? StartWithSystemHint
+            : $"Échec : {error}";
+    }
+
     /// <summary>Version + auto-update (Appareil tab). Set by App before the window exists.</summary>
     public UpdateViewModel Updates { get; set; } = new(null);
 
@@ -265,6 +305,7 @@ public class MainViewModel : ObservableObject, IDisposable
 
         SelectedPort = config.ComPort;
         SelectedBaud = config.BaudRate;
+        StartWithSystem = config.StartWithSystem;
 
         var keepId = SelectedConfigChannel?.Slot;
         ConfigChannels.Clear();

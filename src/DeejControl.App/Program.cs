@@ -1,4 +1,5 @@
 using Avalonia;
+using DeejControl.Services;
 
 namespace DeejControl;
 
@@ -7,7 +8,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        if (Services.SingleInstance.TryActivateExisting())
+        if (Services.SingleInstance.TryActivateExisting(showWindow: !args.Contains(AutostartPlanner.MinimizedArg)))
             return;
 
         // Open the serial port before Avalonia loads (Skia, X11, fonts, theme): the board then

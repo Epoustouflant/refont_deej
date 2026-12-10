@@ -66,11 +66,12 @@ Refonte de [deej](https://github.com/omriharel/deej) : contrôleur de volume pil
 | `src/DeejControl.App/Assets/Fonts/` | Archivo, Archivo Expanded (titres), IBM Plex Mono — embarquées (OFL), référencées par `UiFont`/`HeadFont`/`MonoFont` |
 | `src/DeejControl.App/ViewModels/MainViewModel.cs` | MVVM (commandes, états, timer UI 500 ms) |
 | `src/DeejControl.App/Services/AvaloniaOsdService.cs` | Implémentation OSD (overlay bas-droite) ; ignore les appels avant `MarkUiReady()` |
-| `src/DeejControl.App/Services/SingleInstance.cs` | Instance unique par utilisateur (named pipe) ; un 2e lancement ré-affiche la fenêtre |
+| `src/DeejControl.App/Services/SingleInstance.cs` | Instance unique par utilisateur (named pipe) ; un 2e lancement ré-affiche la fenêtre, sauf s'il est en `--minimized` (autostart) |
+| `src/DeejControl.Core/Services/AutostartPlanner.cs` / `src/DeejControl.App/Services/AutostartService.cs` | Lancement au démarrage (`DeejConfig.StartWithSystem`, défaut vrai, interrupteur de l'onglet Appareil) : contenu des entrées et décision écrire/retirer (testé) ; côté app, clé `HKCU\…\Run` (Windows, + retrait de l'ancienne tâche planifiée « Deej Autostart ») ou `~/.config/autostart/deejcontrol.desktop` (Linux), resynchronisés à chaque lancement d'une build installée |
 | `src/DeejControl.Core/Services/UpdatePlanner.cs` / `UpdateService.cs` | Mise à jour auto, partie testée : choix de l'archive d'une release GitHub selon la version et le RID ; requête `releases/latest` (ETag, jeton facultatif), téléchargement, contrôle SHA-256, extraction |
 | `src/DeejControl.App/Services/AppUpdater.cs` | Mise à jour auto, partie app : boucle (15 s puis 10 min), installation quand la fenêtre est cachée, script détaché qui échange `<install>` et `<install>.update` puis relance (Linux : `sh` dans un scope `systemd-run --user` ; Windows : PowerShell) |
 | `.github/workflows/release.yml` | Release `v1.0.<nb de commits>` à chaque push sur `main` (tests, publish Linux + Windows croisé, 10 dernières gardées) |
-| `scripts/install-linux.sh` | Build + installation utilisateur Linux (menu + autostart `--minimized`), `--uninstall` |
+| `scripts/install-linux.sh` | Build + installation utilisateur Linux (menu ; l'autostart est écrit par l'app au lancement), `--uninstall` |
 | `src/DeejControl.App/Converters/Converters.cs` | Converters Avalonia (bool, string-eq, direction→brush…) |
 | `code_arduino/code_arduino.ino` | Firmware Arduino : 3 encodeurs, sans pot, LEDs désactivées (`USE_LEDS 0`) ; identique à la variante ci-dessous à ce réglage près |
 | `code_arduino_3encodeurs/code_arduino_3encodeurs.ino` | Variante firmware : 3 encodeurs (CLK/DT/SW = D2-D4, D5-D7, D8-D10 → canaux 0/1/2), sans pot, LEDs WS2812B optionnelles sur D11 (`USE_LEDS`), décodage quadrature par machine à états, demi-pas par défaut (`HALF_STEP` : si le volume ne bouge qu'un cran sur deux, ou deux fois par cran, c'est ce réglage) |
@@ -177,8 +178,8 @@ powershell scripts/publish-windows.ps1   # → dist/win-x64/DeejControl.exe (sel
 scripts/install-linux.sh               # publish R2R → ~/.local/opt/DeejControl + menu + autostart, puis lance
 scripts/install-linux.sh --uninstall
 ```
-- L'autostart (`~/.config/autostart/deejcontrol.desktop`, lancé par GNOME via
-  `app-deejcontrol@autostart.service`) passe `--minimized` : l'app démarre **dans le tray, sans
+- L'autostart (`~/.config/autostart/deejcontrol.desktop`, écrit par l'app elle-même — voir
+  `AutostartService` — et lancé par GNOME via `app-deejcontrol@autostart.service`) passe `--minimized` : l'app démarre **dans le tray, sans
   créer la fenêtre** (elle n'est construite qu'à la première ouverture — `App.ShowWindow`).
 - **Instance unique** (`Services/SingleInstance.cs`, named pipe par utilisateur) : un 2e
   lancement demande à la 1re d'afficher sa fenêtre puis quitte. C'est ce qui rend la fenêtre
@@ -241,7 +242,7 @@ cd dist/linux-x64 && chmod +x run.sh && ./run.sh
 ```powershell
 dotnet test src/DeejControl.Core.Tests/DeejControl.Core.Tests.csproj
 ```
-Couvre `PotSmoother`, `EncoderVolumeTracker`, `AudioStateHelper` et `ConfigService` (validation,
+Couvre `PotSmoother`, `EncoderVolumeTracker`, `AudioStateHelper`, `AutostartPlanner`, les mises à jour et `ConfigService` (validation,
 round-trip, migration depuis l'ancien emplacement). `ConfigService` expose un constructeur
 `internal` (chemins de config/legacy en paramètres) pour permettre aux tests de pointer vers un
 dossier temporaire au lieu du vrai dossier utilisateur — voir `[InternalsVisibleTo]` dans
