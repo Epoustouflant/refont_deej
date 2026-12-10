@@ -60,6 +60,8 @@ public partial class App : Application
             // The app keeps running in the tray when the window is closed
             // (it must stay alive to keep listening to the device).
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            // Every way out (tray « Quitter », updater restart, end of the OS session) ends here.
+            desktop.Exit += (_, _) => ReleaseResources();
 
             // --minimized (used by the login autostart entry): start straight in the tray.
             var startHidden = desktop.Args?.Contains(AutostartPlanner.MinimizedArg) == true;
@@ -132,8 +134,15 @@ public partial class App : Application
 
     private void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_exiting) return;
-        // Cancel the real close — hide to tray instead.
+        // End of the OS session (logout, reboot, shutdown): Avalonia closes every window and,
+        // if one refuses, tells the session manager to cancel (XSMP InteractDone(cancel) on
+        // X11 — GNOME then aborts the logout/reboot without even showing its dialog). Let it go.
+        if (_exiting || e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)
+        {
+            _exiting = true;
+            return;
+        }
+        // User closed the window: cancel the real close — hide to tray instead.
         e.Cancel = true;
         _mainWindow?.Hide();
         _windowVisible = false;
@@ -163,6 +172,15 @@ public partial class App : Application
     private void ExitApp()
     {
         _exiting = true;
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.Shutdown(); // raises Exit → ReleaseResources
+        else
+            ReleaseResources();
+    }
+
+    private void ReleaseResources()
+    {
+        _exiting = true;
         if (_tray != null)
         {
             _tray.IsVisible = false;
@@ -170,8 +188,8 @@ public partial class App : Application
             _tray = null;
         }
         _updater?.Dispose();
+        _updater = null;
         _vm?.Dispose();
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.Shutdown();
+        _vm = null;
     }
 }
