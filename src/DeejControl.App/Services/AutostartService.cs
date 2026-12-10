@@ -95,7 +95,15 @@ public static class AutostartService
                     // schtasks wants the encoding the XML declares: UTF-16 with its BOM.
                     File.WriteAllText(file, "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
                         + AutostartPlanner.WindowsTaskXml(exe, sid), System.Text.Encoding.Unicode);
-                    Check(RunSchtasks($"/Create /TN \"{WindowsTaskName}\" /XML \"{file}\" /F"), "créer");
+                    var created = RunSchtasks($"/Create /TN \"{WindowsTaskName}\" /XML \"{file}\" /F");
+                    // A task made from an elevated prompt (Léo's original one) is read-only for
+                    // the user: schtasks says "access denied" and only an admin can replace it.
+                    if (created.ExitCode != 0 && found == 0)
+                        throw new InvalidOperationException(
+                            $"la tâche « {WindowsTaskName} » existante n'est pas modifiable sans droits administrateur "
+                            + $"({created.Output.Trim()}). Supprime-la une fois depuis un terminal administrateur : "
+                            + $"schtasks /Delete /TN \"{WindowsTaskName}\" /F — l'app la recrée au lancement suivant.");
+                    Check(created, "créer");
                 }
                 finally { File.Delete(file); }
                 Console.WriteLine($"[Autostart] scheduled task \"{WindowsTaskName}\" set to {AutostartPlanner.WindowsCommand(exe)}");
@@ -130,6 +138,13 @@ public static class AutostartService
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+#if WINDOWS
+        // schtasks writes in the console (OEM) code page: "Accès refusé", not "AccŠs refus‚".
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var oem = System.Text.Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+        psi.StandardOutputEncoding = oem;
+        psi.StandardErrorEncoding = oem;
+#endif
         using var p = System.Diagnostics.Process.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();
