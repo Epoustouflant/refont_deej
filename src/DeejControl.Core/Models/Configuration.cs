@@ -7,7 +7,7 @@ public class DeejConfig
     public int BaudRate { get; set; } = 9600;
     public OsdConfig Osd { get; set; } = new();
     public List<Channel> Channels { get; set; } = new();
-    /// <summary>Launch the app in the tray when the user logs in (Windows Run key, Linux XDG
+    /// <summary>Launch the app in the tray when the user logs in (Windows logon task, Linux XDG
     /// autostart; see AutostartService). On by default, also for a config.json written before
     /// this setting existed.</summary>
     public bool StartWithSystem { get; set; } = true;

@@ -83,10 +83,10 @@ toute seule à l'ouverture de session, **en arrière-plan** : directement dans l
 (`--minimized`). C'est le réglage « Lancer au démarrage de l'ordinateur » de l'onglet Appareil,
 activé par défaut (`startWithSystem` dans `config.json`). À chaque lancement, l'app remet l'entrée
 du système en accord avec ce réglage (et la corrige si l'app a été déplacée) :
-- **Windows** : valeur `DeejControl` de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-  (visible dans l'onglet « Démarrage » du Gestionnaire des tâches), sans droits d'administrateur.
-  L'ancienne tâche planifiée « Deej Autostart », qui ouvrait la fenêtre, est supprimée si elle
-  lance le même exe ;
+- **Windows** : tâche planifiée « Deej Autostart » déclenchée à l'ouverture de session (sans
+  droits d'administrateur). Une tâche plutôt qu'une entrée « Démarrage » (clé `Run`) : Windows la
+  lance tout de suite, avant les autres applications, et deej répond bien plus tôt. L'app reprend
+  la tâche existante (créée à la main, sans `--minimized`, elle ouvrait la fenêtre) ;
 - **Linux** : `~/.config/autostart/deejcontrol.desktop` (autostart XDG : GNOME, KDE…).
 
 Les builds de développement (`dotnet run`) ne s'inscrivent jamais. Un lancement `--minimized`

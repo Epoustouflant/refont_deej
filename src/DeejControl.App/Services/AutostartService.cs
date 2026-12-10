@@ -4,9 +4,9 @@ namespace DeejControl.Services;
 /// "Start with the system": registers the running binary to start at login, in the tray
 /// (<c>--minimized</c>), or removes that registration — following <c>DeejConfig.StartWithSystem</c>.
 /// <list type="bullet">
-/// <item>Windows: value <c>DeejControl</c> of <c>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</c>
-/// (no admin rights, shows in Task Manager's Startup tab). Also removes the old hand-made
-/// scheduled task "Deej Autostart" pointing to the same exe.</item>
+/// <item>Windows: scheduled task <c>Deej Autostart</c> with a logon trigger (see
+/// <see cref="AutostartPlanner.WindowsTaskXml"/>: it starts earlier than a Run key entry).
+/// Takes over the task Léo had made by hand, which lacked <c>--minimized</c>.</item>
 /// <item>Linux: <c>$XDG_CONFIG_HOME/autostart/deejcontrol.desktop</c> (XDG autostart, GNOME and
 /// others) — the same file scripts/install-linux.sh used to write.</item>
 /// </list>
@@ -16,8 +16,7 @@ namespace DeejControl.Services;
 /// </summary>
 public static class AutostartService
 {
-    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "DeejControl";
+    private const string WindowsTaskName = "Deej Autostart";
 
     /// <summary>Null when this build can register itself, else why not (shown in the UI).</summary>
     public static string? UnavailableReason
@@ -80,21 +79,32 @@ public static class AutostartService
     private static void ApplyWindows(bool wanted, string exe)
     {
 #if WINDOWS
-        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
-        var expected = AutostartPlanner.WindowsRunCommand(exe);
-        var current = key.GetValue(RunValueName) as string;
-        switch (AutostartPlanner.Decide(wanted, current, expected))
+        // schtasks rather than the COM Task Scheduler API: no interop to maintain, and creating
+        // from XML works without admin rights for a task running as the current user (checked on
+        // Léo's PC). Not "schtasks /Change /TR": that one asks for the user's password.
+        var (found, xml) = RunSchtasks($"/Query /TN \"{WindowsTaskName}\" /XML");
+        var current = found == 0 ? AutostartPlanner.WindowsTaskCommand(xml) : null;
+        switch (AutostartPlanner.Decide(wanted, current, AutostartPlanner.WindowsCommand(exe)))
         {
             case AutostartAction.Write:
-                key.SetValue(RunValueName, expected);
-                Console.WriteLine($"[Autostart] Run key set to {expected}");
+                var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value
+                    ?? throw new InvalidOperationException("SID de l'utilisateur introuvable");
+                var file = Path.Combine(Path.GetTempPath(), $"deej-autostart-{Environment.ProcessId}.xml");
+                try
+                {
+                    // schtasks wants the encoding the XML declares: UTF-16 with its BOM.
+                    File.WriteAllText(file, "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+                        + AutostartPlanner.WindowsTaskXml(exe, sid), System.Text.Encoding.Unicode);
+                    Check(RunSchtasks($"/Create /TN \"{WindowsTaskName}\" /XML \"{file}\" /F"), "créer");
+                }
+                finally { File.Delete(file); }
+                Console.WriteLine($"[Autostart] scheduled task \"{WindowsTaskName}\" set to {AutostartPlanner.WindowsCommand(exe)}");
                 break;
             case AutostartAction.Remove:
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
-                Console.WriteLine("[Autostart] Run key removed");
+                Check(RunSchtasks($"/Delete /TN \"{WindowsTaskName}\" /F"), "supprimer");
+                Console.WriteLine($"[Autostart] scheduled task \"{WindowsTaskName}\" removed");
                 break;
         }
-        RemoveLegacyScheduledTask(exe);
 #else
         // The Windows release is the net10.0-windows target; a net10.0 build running on
         // Windows (dotnet run -f net10.0) is never an installed build.
@@ -103,20 +113,14 @@ public static class AutostartService
 #endif
     }
 
-    /// <summary>Before this setting existed, Windows autostart was a hand-made scheduled task
-    /// "Deej Autostart" launching the exe without <c>--minimized</c> (window popping up at every
-    /// login). The Run key replaces it: delete it, but only if it launches this very exe.</summary>
-    private static void RemoveLegacyScheduledTask(string exe)
+    private static void Check((int ExitCode, string Output) result, string action)
     {
-        const string task = "Deej Autostart";
-        var (code, xml) = RunSchtasks($"/Query /TN \"{task}\" /XML");
-        if (code != 0 || !xml.Contains(exe, StringComparison.OrdinalIgnoreCase)) return;
-        var (deleted, _) = RunSchtasks($"/Delete /TN \"{task}\" /F");
-        Console.WriteLine(deleted == 0
-            ? $"[Autostart] removed the legacy scheduled task \"{task}\""
-            : $"[Autostart] could not remove the scheduled task \"{task}\" (exit {deleted})");
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"impossible de {action} la tâche planifiée « {WindowsTaskName} » (schtasks : {result.ExitCode}) {result.Output.Trim()}");
     }
 
+    /// <summary>Runs schtasks.exe; Output = stdout, or stderr when it failed.</summary>
     private static (int ExitCode, string Output) RunSchtasks(string args)
     {
         var psi = new System.Diagnostics.ProcessStartInfo("schtasks.exe", args)
@@ -128,8 +132,8 @@ public static class AutostartService
         };
         using var p = System.Diagnostics.Process.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();
-        _ = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(10_000)) { try { p.Kill(); } catch { } return (-1, ""); }
-        return (p.ExitCode, stdout.Result);
+        var stderr = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(15_000)) { try { p.Kill(); } catch { } return (-1, "délai dépassé"); }
+        return p.ExitCode == 0 ? (0, stdout.Result) : (p.ExitCode, stderr.Result);
     }
 }

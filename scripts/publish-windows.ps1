@@ -3,8 +3,9 @@
 #
 # dist/win-x64/DeejControl.exe is what the desktop shortcut (hence Windows search) and the login
 # autostart launch, so publishing here is what updates the app the user actually runs. The app
-# registers itself to start at login in the tray (HKCU Run key; setting "Lancer au démarrage de
-# l'ordinateur" of the Appareil tab) and deletes the old "Deej Autostart" scheduled task. A running instance locks the exe, so it's stopped first and relaunched after.
+# registers itself to start at login in the tray (scheduled task "Deej Autostart"; setting
+# "Lancer au démarrage de l'ordinateur" of the Appareil tab).
+# A running instance locks the exe, so it's stopped first and relaunched after.
 #
 # From then on the app updates itself in place from the GitHub releases published on every
 # merge to main (see AppUpdater): this script is only needed once, or to test a local build.
