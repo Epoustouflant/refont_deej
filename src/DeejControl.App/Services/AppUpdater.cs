@@ -61,9 +61,7 @@ public sealed class AppUpdater : IDisposable
         try
         {
             if (Environment.GetEnvironmentVariable("DEEJ_NO_UPDATE") == "1") return null;
-            var enabled = Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
-                .Any(a => a.Key == "DeejAutoUpdate" && a.Value == "true") == true;
-            if (!enabled) return null;
+            if (!BuildInfo.IsInstalledBuild) return null;
             if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return null;
 
             var installDir = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);

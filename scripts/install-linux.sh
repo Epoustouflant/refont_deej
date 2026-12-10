@@ -2,7 +2,9 @@
 # Builds deej·studio and installs it for the current user (no sudo needed):
 #   - app:       ~/.local/opt/DeejControl/ (self-contained, ReadyToRun — no .NET runtime needed)
 #   - menu:      ~/.local/share/applications/deejcontrol.desktop
-#   - autostart: ~/.config/autostart/deejcontrol.desktop  (starts in the tray at login)
+#   - autostart: ~/.config/autostart/deejcontrol.desktop  (starts in the tray at login),
+#                written by the app itself when it starts (setting "Lancer au démarrage de
+#                l'ordinateur" of the Appareil tab, on by default): a re-install keeps the choice
 #
 #   scripts/install-linux.sh              build + install (re-run to update)
 #   scripts/install-linux.sh --uninstall  remove everything above (config.json is kept)
@@ -70,22 +72,10 @@ Categories=AudioVideo;Audio;Mixer;
 StartupWMClass=DeejControl
 EOF
 
-# Login autostart: straight to the tray, no window.
-cat > "$AUTOSTART_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=deej·studio
-Comment=Arduino volume mixer (tray)
-Exec=$APP_DIR/DeejControl --minimized
-Icon=deejcontrol
-Terminal=false
-X-GNOME-Autostart-enabled=true
-X-GNOME-Autostart-Delay=0
-EOF
-
 command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$MENU_FILE")" 2>/dev/null || true
 
-# Start it now (detached) so there's no need to log out and back in.
+# Start it now (detached) so there's no need to log out and back in. It writes the login
+# autostart entry itself, per its config (AutostartService).
 setsid "$APP_DIR/DeejControl" --minimized >/dev/null 2>&1 < /dev/null &
 
 echo "[deej] Installed to $APP_DIR — running in the tray, and will start at every login."

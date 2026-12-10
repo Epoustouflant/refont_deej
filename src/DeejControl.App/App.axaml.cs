@@ -62,7 +62,7 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             // --minimized (used by the login autostart entry): start straight in the tray.
-            var startHidden = desktop.Args?.Contains("--minimized") == true;
+            var startHidden = desktop.Args?.Contains(AutostartPlanner.MinimizedArg) == true;
 
             try
             {
@@ -70,6 +70,13 @@ public partial class App : Application
                 s_osd!.MarkUiReady();
                 _vm = new MainViewModel(s_orchestrator!);
                 _ = _vm.InitializeAsync(s_coreInit);
+
+                // Start with the system: (re)register this binary per config.json once it's
+                // loaded — creates the entry on first run, follows the app if it moved.
+                var orchestrator = s_orchestrator!;
+                _ = s_coreInit.ContinueWith(
+                    _ => AutostartService.Apply(orchestrator.GetConfigService().Config.StartWithSystem),
+                    TaskScheduler.Default);
 
                 // Auto-update from the GitHub releases (null for dev builds / DEEJ_NO_UPDATE=1).
                 _updater = AppUpdater.TryCreate();

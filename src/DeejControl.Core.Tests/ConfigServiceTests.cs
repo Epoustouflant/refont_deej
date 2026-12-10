@@ -40,6 +40,37 @@ public class ConfigServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadConfigAsync_OldFileWithoutStartWithSystem_DefaultsToStartingWithTheSystem()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_configFile)!);
+        await File.WriteAllTextAsync(_configFile, """
+            { "comPort": "/dev/ttyACM0", "baudRate": 115200,
+              "channels": [ { "id": 0, "name": "Master", "targetType": "master", "input": "encoder", "step": 2, "ledMode": "session" } ] }
+            """);
+        var svc = NewService();
+
+        await svc.LoadConfigAsync();
+
+        Assert.True(svc.Config.StartWithSystem);
+    }
+
+    [Fact]
+    public async Task SaveThenLoad_KeepsStartWithSystemTurnedOff()
+    {
+        var svc = NewService();
+        await svc.LoadConfigAsync();
+        var edited = svc.Config.Clone();
+        edited.StartWithSystem = false;
+        svc.UpdateConfig(edited);
+        await svc.SaveConfigAsync();
+
+        var reloaded = NewService();
+        await reloaded.LoadConfigAsync();
+
+        Assert.False(reloaded.Config.StartWithSystem);
+    }
+
+    [Fact]
     public async Task SaveThenLoad_RoundTripsAllChannelFields()
     {
         var svc = NewService();

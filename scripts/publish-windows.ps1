@@ -1,9 +1,11 @@
 # Publishes a self-contained Windows x64 build of deej·studio into dist/win-x64.
 # No .NET runtime needed on the target machine.
 #
-# dist/win-x64/DeejControl.exe is what the desktop shortcut (hence Windows search) and the
-# "Deej Autostart" scheduled task launch, so publishing here is what updates the app the user
-# actually runs. A running instance locks the exe, so it's stopped first and relaunched after.
+# dist/win-x64/DeejControl.exe is what the desktop shortcut (hence Windows search) and the login
+# autostart launch, so publishing here is what updates the app the user actually runs. The app
+# registers itself to start at login in the tray (scheduled task "Deej Autostart"; setting
+# "Lancer au démarrage de l'ordinateur" of the Appareil tab).
+# A running instance locks the exe, so it's stopped first and relaunched after.
 #
 # From then on the app updates itself in place from the GitHub releases published on every
 # merge to main (see AppUpdater): this script is only needed once, or to test a local build.

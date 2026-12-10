@@ -54,9 +54,8 @@ Ce qu'il fait :
 2. arrête l'instance en cours s'il y en a une (`pkill -x DeejControl`) ;
 3. copie l'app dans `~/.local/opt/DeejControl/` (remplacée entièrement à chaque installation) ;
 4. crée l'entrée de menu `~/.local/share/applications/deejcontrol.desktop` + l'icône ;
-5. crée l'autostart `~/.config/autostart/deejcontrol.desktop`, qui lance l'app avec
-   `--minimized` : **directement dans le tray, sans fenêtre** ;
-6. lance l'app tout de suite (pas besoin de se reconnecter).
+5. lance l'app tout de suite (pas besoin de se reconnecter), qui crée elle-même son lancement au
+   démarrage (voir « Lancement au démarrage de l'ordinateur »).
 
 **Mettre à jour** : rien à faire, l'app se met à jour toute seule à chaque fusion dans `main`
 (voir « Releases et mise à jour automatique »). Relancer `scripts/install-linux.sh` sert seulement
@@ -77,6 +76,22 @@ ré-afficher sa fenêtre). Lancée par l'autostart, la sortie console de l'app v
 
 Sous Windows, `scripts/publish-windows.ps1` publie dans `dist/win-x64/` après avoir arrêté puis relancé l'instance en cours.
 
+## Lancement au démarrage de l'ordinateur
+
+L'app installée (release, `scripts/install-linux.sh` ou `scripts/publish-windows.ps1`) se lance
+toute seule à l'ouverture de session, **en arrière-plan** : directement dans le tray, sans fenêtre
+(`--minimized`). C'est le réglage « Lancer au démarrage de l'ordinateur » de l'onglet Appareil,
+activé par défaut (`startWithSystem` dans `config.json`). À chaque lancement, l'app remet l'entrée
+du système en accord avec ce réglage (et la corrige si l'app a été déplacée) :
+- **Windows** : tâche planifiée « Deej Autostart » déclenchée à l'ouverture de session (sans
+  droits d'administrateur). Une tâche plutôt qu'une entrée « Démarrage » (clé `Run`) : Windows la
+  lance tout de suite, avant les autres applications, et deej répond bien plus tôt. L'app reprend
+  la tâche existante (créée à la main, sans `--minimized`, elle ouvrait la fenêtre) ;
+- **Linux** : `~/.config/autostart/deejcontrol.desktop` (autostart XDG : GNOME, KDE…).
+
+Les builds de développement (`dotnet run`) ne s'inscrivent jamais. Un lancement `--minimized`
+alors que l'app tourne déjà se ferme sans rien afficher.
+
 ## Releases et mise à jour automatique
 
 À chaque push sur `main` (chaque fil fusionné), `.github/workflows/release.yml` lance les tests,
@@ -94,7 +109,7 @@ du dossier d'installation (`<dossier>.update`), puis installée :
 - sinon au prochain passage dans le tray, ou par le bouton de l'onglet Appareil, qui affiche aussi
   la version en cours et l'état de la mise à jour.
 
-L'emplacement d'installation ne change pas (raccourcis, autostart et tâche planifiée restent
+L'emplacement d'installation ne change pas (raccourcis et lancement au démarrage restent
 valables). Une build locale a pour version le nombre de commits de sa branche : une build d'un fil
 en avance sur `main` n'est pas remplacée tant que `main` ne l'a pas rattrapée.
 
